@@ -280,7 +280,7 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_UNLOCKS,  "Difficulties, costumes and the main menu's extras (saved); weapons, armlets and scrolls (this session)." },
     { T_INFITEMS, "Infinite Items" },
     { T_INFAMMO,  "Infinite Projectiles" },
-    { D_INFITEMS, "Healing items, talismans and jewels are not used up. For this session only." },
+    { D_INFITEMS, "Healing items, the Talisman of Rebirth and the Jewel of the Demon Seal are not used up.\nFor this session only." },
     { D_INFAMMO,  "Shuriken, smoke bombs, arrows and spears are not used up. For this session only." },
     { T_QUICKSCALE0 + 0, "150%" }, { T_QUICKSCALE0 + 1, "125%" },
     { T_QUICKSCALE0 + 2, "100%" }, { T_QUICKSCALE0 + 3, "75%" },
