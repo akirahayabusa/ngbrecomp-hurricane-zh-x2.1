@@ -171,6 +171,16 @@ static int s_cpu_load = -1;
 #include <x86intrin.h>
 static inline uint64_t host_cycles(void) { return __rdtsc(); }
 #define HOST_CYCLES 1
+#elif defined(__aarch64__)
+/* (the virtual counter, readable at user level: a Pixel 4a has no vDSO clock, and the system calls these
+ * took a third of the title thread's time) */
+static inline uint64_t host_cycles(void)
+{
+    uint64_t v;
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(v));
+    return v;
+}
+#define HOST_CYCLES 1
 #else
 static inline uint64_t host_cycles(void) { return xbox_ReadTimeStampCounter(); }
 #define HOST_CYCLES 0
@@ -184,7 +194,7 @@ static void load_calibrate(void)
     if (!c0) {
         c0 = c;
         t0 = t;
-    } else if (c - c0 > 100000000ull) {   /* over a tenth of a second or so: the ratio is good */
+    } else if (c - c0 > 100000000ull || t - t0 > 73333333ull) {   /* over a tenth of a second or so: the ratio is good */
         s_title_per_cycle = (double)(t - t0) / (double)(c - c0);
     }
 #endif
@@ -251,6 +261,24 @@ int d3d_hook(int fn)
         s_frame_thread = 1;
         recomp_load_sample(RECOMP_LOAD_GAME);   /* the threads' CPU time in the log every five seconds */
         recomp_load_report();
+        {   /* NGB_TEST_SWAP_BURN_US=<us>[:<up to us more>[:<spike us>:<n>]]: the game thread kept busy that long each
+             * frame, and that much longer for one frame in n, a test standing in for a slower CPU (#288) */
+            static int burn = -1, more, spike, every;
+            if (burn < 0) {
+                const char *e = getenv("NGB_TEST_SWAP_BURN_US");
+                burn = more = spike = every = 0;
+                if (e)
+                    sscanf(e, "%d:%d:%d:%d", &burn, &more, &spike, &every);
+            }
+            if (burn > 0) {
+                struct timespec ts;
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                long long until = ts.tv_sec * 1000000LL + ts.tv_nsec / 1000 + burn + (more > 0 ? rand() % more : 0) +
+                                  (every > 0 && rand() % every == 0 ? spike : 0);
+                do clock_gettime(CLOCK_MONOTONIC, &ts);
+                while (ts.tv_sec * 1000000LL + ts.tv_nsec / 1000 < until);
+            }
+        }
     }
     if (s_hle < 0) {
         const char *e = getenv("NGB_RENDERER");

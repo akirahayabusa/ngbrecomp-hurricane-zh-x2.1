@@ -48,6 +48,8 @@ Test runs must never touch the user's own data or desktop:
 - **Never the real saves or settings** (`~/.local/share/NinjaGaidenBlack`, `~/.config/NinjaGaidenBlack`).
   Copy what you need into a scratch folder and point the game there: `NGB_SAVE_DIR`,
   `XDG_CONFIG_HOME`, `NGB_GAME_DIR`; `NGB_NO_SETTINGS=1` skips the settings screen.
+- **No icons in the real home**: on Linux the game writes its icon to `$XDG_DATA_HOME/icons` (default
+  `~/.local/share/icons`). Set `NGB_NO_ICON=1`, or give the run a private `XDG_DATA_HOME` (and `HOME`).
 - **No sound**: `SDL_AUDIODRIVER=dummy` and `NGB_AUDIO=0` (under Proton only the latter reaches the game).
   With `NGB_AUDIO=0` the mixer still runs on a timer, so `NGB_DSOUND_WAV=<file>` records what would play.
   For timing, record that way: SDL's dummy output pulls about 5% faster than 48 kHz (it sleeps in whole
@@ -74,6 +76,10 @@ Driving and watching a headless run:
 - `NV2A_CAPTURE=<prefix>` and `NV2A_CAPTURE_EVERY=<n>`: a PPM of the presented picture every n
   frames. Keep `render_scale` low in test settings, or the captures fill `/tmp`.
 - `NV2A_FPS_LOG=1`: frame rate, and `[LAT]` presentation timing.
+- `NV2A_FLIP_WAIT_MS=<ms>` (4 by default, up to 40): how long each vblank tick waits for the title's flip
+  before it goes on without it (#244, #288). `NGB_TEST_SWAP_BURN_US=<us>[:<up to us more>[:<spike us>:<n>]]`
+  keeps the game thread busy that long each frame (and that much longer for one frame in n), standing in for a
+  slower CPU.
 - `NV2A_PACE_LOG=1`: every 2 s, how the frames are paced (`[PACE]`): the vblank's lateness, the flip releases
   and stalls, the guest's naps polling the GPU, the software-method interrupts, why the PFIFO thread was idle
   (no commands, a flip, held at the Multithreaded Renderer's gate...), and with that renderer its hand-overs

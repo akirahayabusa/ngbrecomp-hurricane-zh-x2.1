@@ -475,6 +475,12 @@ private:
 };
 constexpr uint32_t kQuadVertices = 6;
 extern "C" int ngb_pc_setting(int which);
+#ifdef __ANDROID__
+extern "C" __attribute__((weak)) int ngb_touch_shown(void);   // src/touch_pad.c (Android): its controls on screen
+static bool touch_shown() { return ngb_touch_shown && ngb_touch_shown(); }
+#else
+static bool touch_shown() { return false; }   // (no touch controls; macOS's linker refuses a weak symbol never defined)
+#endif
 extern "C" int nv2a_dirty_stamp(const void* host, size_t len, uint64_t* stamp);   // xboxrecomp nv2a_dirty.c
 extern "C" float ngb_hud_shape(void);   // src/pc_menu.c: the menus' and HUD's narrowing
 extern "C" double ngb_aspect_21_9(void);   // src/pc_menu.c: the screen's shape with "21:9" (2:1 to 12:5)
@@ -644,6 +650,14 @@ public:
         else if (held_) nv2a_present_set_external(held_->image, held_->w, held_->h);
         held_ = nullptr;
     }
+    void ShowHeldRepeated(int again, int64_t step_us) override {
+        if (!held_) return;
+        nv2a_present_set_external(held_->image, held_->w, held_->h);
+        int64_t t0 = nv2a_present_now_us();   // (after it: it can wait for a refresh)
+        for (int i = 1; i <= again; i++)
+            nv2a_present_set_external_at(held_->image, held_->w, held_->h, t0 + step_us * i);
+        held_ = nullptr;
+    }
     bool replay_ = false;   // a frame drawn again (frame interpolation)
     // the replay's render targets its own (targets_' key, bits 61-62): the game's keep what its frame drew (a
     // motion blur building on the last picture builds on the last of its own kind)
@@ -737,6 +751,9 @@ private:
     VkSampler edge_sampler_ = VK_NULL_HANDLE;
     uint32_t edge_frames_ = 0;
     bool edge_use_ = false;   // (else the bars black: null2d_, cleared)
+    bool barred_last_ = false;   // the frame before shown with bars (a 2D screen of its own art)
+    uint32_t fed_frames_ = 0;    // frames the bars were kept over a fading menu
+    bool edge_fast_ = false;     // the fill follows the picture at once (a menu fading out)
     void EdgeSample(Image& src, float bars, float bars_y);
     int display_next_ = 0;
     // the quality settings (nv2a_quality_get), read once a frame: display-sized targets render
@@ -2272,7 +2289,7 @@ void VulkanBackend::EdgeSample(Image& src, float bars, float bars_y) {
     VkRect2D sc{{0, 0}, {16, 4}};
     d_.vkCmdSetViewport(cmd_, 0, 1, &vpt);
     d_.vkCmdSetScissor(cmd_, 0, 1, &sc);
-    const float bc[4] = {0, 0, 0, first ? 1.0f : 0.04f};   // the first frame: as it is
+    const float bc[4] = {0, 0, 0, first ? 1.0f : edge_fast_ ? 0.3f : 0.04f};   // the first frame: as it is
     d_.vkCmdSetBlendConstants(cmd_, bc);
     d_.vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     VkDescriptorImageInfo im0{VK_NULL_HANDLE, src.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -3294,7 +3311,9 @@ void VulkanBackend::CaptureQuick(QuickPeek& q) {
     q.percent = ngb_pc_setting(20);
     q.frozen = 0;
     q.layer.clear();
-    if (!q.percent) return;
+    // (asked first: the layer made and cleared every frame while closed, 480 KB, was 2% of the title's thread on
+    // a phone)
+    if (!q.percent || !ngb_quick_layer(nullptr)) return;
     q.layer.resize(size_t(NGB_QUICK_WIDTH) * NGB_QUICK_HEIGHT);
     if (!ngb_quick_layer(q.layer.data())) {   // (its input steps here, once a frame)
         q.layer.clear();
@@ -4037,6 +4056,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                        (hud_piece() || hud_known_ || (threed_ >= 30 && !last3d_prev_));   // (last: a load's first frame)
             };
             if (pk_.stretched) {
+                bool placed = false;   // (HudPlace ran for this draw: hud_bottom_ is this draw's)
                 // The game's 2D in its widescreen mode, the console's 16:9 look, kept 16:9: on a wider screen
                 // (21:9) narrowed to the middle 16:9 (kx), on a narrower one (16:10) shortened to it (ky);
                 // a 2D screen (menus, the title, chapter cards) whole, clipped there; in play the HUD's
@@ -4091,6 +4111,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                     float ax = w / 2, ay = h / 2;
                     if (live && !centred) {
                         HudPlace(x0, x1, y0, y1, w, h, ax, ay);
+                        placed = true;
                         if (keep_box && x1 - x0 < w * 0.89f && y1 - y0 < h * 0.9f && hud_boxes_.size() < 2048)
                             hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1});
                     }
@@ -4116,6 +4137,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                     if (!centred && live) {
                         float ax = w / 2, ay = h / 2;
                         HudPlace(x0, x1, y0, y1, w, h, ax, ay);
+                        placed = true;
                         c.ext[1] = ax;
                         if ((small < 1 || shaped) && ax != w / 2 && !hud_bottom_ && hud_piece()) {
                             c.ext[0] = (shaped ? ks : km) * small;
@@ -4136,6 +4158,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                     // 16:9: nothing to narrow, the HUD's elements only smaller toward their sides (and Corrected, narrower)
                     float ax = w / 2, ay = h / 2;
                     HudPlace(x0, x1, y0, y1, w, h, ax, ay);
+                    placed = true;
                     if (keep_box && x1 - x0 < w * 0.89f && y1 - y0 < h * 0.9f && hud_boxes_.size() < 2048)
                         hud_boxes_.push_back({x0, x1, y0, y1, st_.drawn, hud_edge_, hud_bottom_ ? hud_bottom_y_ : -1});
                     if (ax != w / 2 && !hud_bottom_ && hud_piece()) {
@@ -4146,6 +4169,18 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                     } else if (ax != w / 2 && prompt_ok()) {
                         prompt_ext(ax, 1.0f, ay, 1.0f);   // the prompt (Stretched: as drawn)
                     }
+                }
+                // Touch controls up (Android): the prompt (Interact) a little to the left, off the buttons drawn over
+                // that corner (the right stick's click, A above it). As one more narrowing, by e about a point far to
+                // its right, composed with the one above: each piece moves by about d (the prompt's own pieces by
+                // nearly the same, a few pixels' difference across it)
+                if (placed && live && !centred && hud_bottom_ && prompt_ok() && touch_shown()) {
+                    const float e = 0.02f, d = h * 0.06f;
+                    const float S = c.ext[0] > 0 ? c.ext[0] : 1.0f, A = c.ext[0] > 0 ? c.ext[1] : 0.0f;
+                    const float xa = hud_edge_ >= 0 ? hud_edge_ : w;      // the prompt's outer edge, as placed
+                    const float B = xa - d / e, S2 = (1 - e) * S;
+                    c.ext[0] = S2;
+                    c.ext[1] = ((1 - e) * A * (1 - S) + e * B) / (1 - S2);
                 }
             } else if (n && k < 0.999f && !paused &&
                        (ScreenFrame(threed_) || ((hud_menu_ || hud_cover_ >= 0.5f) && threed_ < 30) ||
@@ -4831,6 +4866,15 @@ void VulkanBackend::HudPlace(float x0, float x1, float y0, float y1, float w, fl
         ay = h / 2;
         return;
     }
+    // what is as wide as the screen or wider, as drawn: an item's or a tip's screen fading in or out over play, before
+    // its cover is opaque -- its lines across the screen (-0.5 to 719.5: by the rule along the top, nearer the left
+    // edge, so the left corner's) and its band of scrolling kanji (each piece wider than the screen, the bottom's) were
+    // narrowed toward a side for those frames, #287. No piece of the HUD is that wide.
+    if (x1 - x0 >= w - 1) {
+        ax = w / 2;
+        ay = h / 2;
+        return;
+    }
     // The two rules below (a picture's words, a panel's labels) skip what is in an element of the frame before kept
     // to a top corner from the screen's edge, and no larger than the karma window: the window and the health bar.
     // The Talisman of Rebirth's picture and flash, about the middle and as large as a panel, reach over the window,
@@ -5311,14 +5355,24 @@ void VulkanBackend::Present(const Surface& front) {
                              presents_, pk_.stretched, ScreenFrame(threed_), threed_, offscreen3d_,
                              ngb_frame_draws, paused_now_, paused_cover_);
             float bars = 0, bars_y = 0;
+            bool fed_back = false;
             if (pk_.stretched && ScreenFrame(threed_) && t->gw >= 640) {   // (not in play: 3D the screen's shape)
                 float km = pk_.hud_shape * 4.0f / 3.0f, ky = 0.75f / pk_.hud_shape;
                 if (km < 0.999f) bars = (1 - km) / 2;
                 if (ky < 0.999f) bars_y = (1 - ky) / 2;
                 // a menu drawn over the paused game (the save statue's) shows the game around it; the menus with
                 // their own art over the whole screen (the pause menu's) draw no paused game, and keep the bars
-                if (paused_now_) bars = bars_y = 0;
+                // -- as does such a menu closing: for a dozen frames the game draws the frame before over the
+                // whole screen (its fade), which is the menu's own picture again, black beyond its 16:9, not the
+                // paused game. The bars stay until a frame of the game's 3D, their fill following the fade.
+                // (for a fade's length at most: a menu over the paused game entered from a barred screen keeps
+                // no bars after it)
+                fed_back = paused_now_ && barred_last_ && fed_frames_ < 30;
+                fed_frames_ = fed_back ? fed_frames_ + 1 : 0;
+                if (paused_now_ && !fed_back) bars = bars_y = 0;
             }
+            barred_last_ = bars > 0 || bars_y > 0;
+            edge_fast_ = fed_back;
             if (t->gw >= 640) HudGroup(float(t->gw), float(t->gh));
             static int edge_fill = -1;   // NGB_BAR_FILL=0: black bars
             if (edge_fill < 0) edge_fill = !(std::getenv("NGB_BAR_FILL") && *std::getenv("NGB_BAR_FILL") == '0');
@@ -5647,10 +5701,23 @@ void VulkanBackend::CacheSavePipelines() {
 
 void VulkanBackend::CacheWritePipelines() {
     if (cache_dir_.empty() || !pcache_) return;
+    // Written from a copy: the driver's cache stays locked while its data is copied out (Mesa serializes every
+    // entry under the lock, twice: size, then data), and a pipeline made meanwhile -- on the drawing thread,
+    // within its compile budget -- waited for all of it. A merge into an empty cache only takes references
+    // (Mesa) or copies (others) under the lock; the copy is then serialized with nobody waiting on it.
+    VkPipelineCache src = pcache_, copy = VK_NULL_HANDLE;
+    VkPipelineCacheCreateInfo pci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    if (d_.vkCreatePipelineCache(dev_, &pci, nullptr, &copy) == VK_SUCCESS) {
+        if (d_.vkMergePipelineCaches(dev_, copy, 1, &pcache_) == VK_SUCCESS) src = copy;
+    }
+    struct Drop {
+        VulkanBackend* b; VkPipelineCache c;
+        ~Drop() { if (c) b->d_.vkDestroyPipelineCache(b->dev_, c, nullptr); }
+    } drop{this, copy};
     size_t n = 0;
-    if (d_.vkGetPipelineCacheData(dev_, pcache_, &n, nullptr) != VK_SUCCESS || !n) return;
+    if (d_.vkGetPipelineCacheData(dev_, src, &n, nullptr) != VK_SUCCESS || !n) return;
     std::vector<uint8_t> v(n);
-    if (d_.vkGetPipelineCacheData(dev_, pcache_, &n, v.data()) != VK_SUCCESS) return;
+    if (d_.vkGetPipelineCacheData(dev_, src, &n, v.data()) != VK_SUCCESS) return;
     std::string tmp = cache_dir_ + "/pipelines.bin.tmp";
     if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
         bool ok = std::fwrite(v.data(), 1, n, f) == n;

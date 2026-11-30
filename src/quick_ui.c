@@ -10,11 +10,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <dirent.h>
+#include <strings.h>
+#include <unistd.h>
+#endif
 
 int xbox_mod_file(const char *rel, char *out, size_t n);   /* xboxrecomp kernel_path.c: a mod in a game file's place */
 
 int ngb_pc_setting(int which);
 void ngb_pc_set_setting(int which, int value);   /* src/ingame_menu.c */
+int ngb_ut_charging(void);   /* src/ut_charge.c */
 
 static SDL_SpinLock s_lock;
 static NgbQuickMenu s_menu;
@@ -45,6 +51,30 @@ static uint64_t s_message_until;
 static unsigned s_revision;
 
 void ngb_quick_set_game_dir(const char *path) { snprintf(s_game_dir, sizeof s_game_dir, "%s", path); }
+/* A game file's path, a mod's in its place first (src/game_prompts.c reads the HUD's sprites through it). The
+ * name is matched without regard to case, as the game opens its files: a folder copied with DEMO.AFS plays */
+int ngb_game_file_path(const char *archive, char *out, size_t n)
+{
+    if (xbox_mod_file(archive, out, n))
+        return 1;
+    if (!s_game_dir[0])
+        return 0;
+    snprintf(out, n, "%s/%s", s_game_dir, archive);
+#ifndef _WIN32
+    if (access(out, F_OK) != 0) {
+        DIR *d = opendir(s_game_dir);
+        struct dirent *e;
+        while (d && (e = readdir(d)))
+            if (!strcasecmp(e->d_name, archive)) {
+                snprintf(out, n, "%s/%s", s_game_dir, e->d_name);
+                break;
+            }
+        if (d)
+            closedir(d);
+    }
+#endif
+    return 1;
+}
 
 /* Hidden regression runs use an SDL virtual controller and window events.
  * This exercises the real backend, without sending input to the desktop. */
@@ -130,7 +160,17 @@ void ngb_quick_poll(void)
         hud_held = hud;
         bits &= ~(unsigned)NGB_BIND_HUD_BIT;
     }
+    int utcam = ngb_bind_dpad_camera() && ngb_ut_charging();   /* (asked outside s_lock) */
     SDL_AtomicLock(&s_lock);
+    if (utcam && !(ngb_pc_setting(20) && (s_open || s_block))) {   /* (ngb_quick_controls_active, s_lock held) */
+        /* the D-pad is the camera while an Ultimate Technique charges (src/bindings.c, #150): no quick-menu
+         * open queued from it, and a button still held as the charge ends is not a press then */
+        s_request = 0;
+        s_request_step = 0;
+        s_held = bits;
+        SDL_AtomicUnlock(&s_lock);
+        return;
+    }
     if (!ngb_pc_setting(20))
     {
         /* Off must release modal input, including the held-button block.
@@ -410,10 +450,8 @@ static Icon *icon(const char *name)
     char path[4200];
     FILE *f = xbox_mod_file(archive, path, sizeof path) ? fopen(path, "rb") : NULL;   /* (a mod's, as the game
                                                                                          * reads it: #179) */
-    if (!f) {
-        snprintf(path, sizeof path, "%s/%s", s_game_dir, archive);
+    if (!f && ngb_game_file_path(archive, path, sizeof path))
         f = fopen(path, "rb");
-    }
     if (!f)
         return it;
     unsigned char header[8];
@@ -770,10 +808,11 @@ int ngb_quick_layer(uint32_t *pixels)
     if (!ngb_pc_setting(20)) return 0;
     SDL_AtomicLock(&s_lock);
     s_renderer_ready = 1;
-    if (!s_open)
+    if (!s_open || !pixels)   /* (no pixels: only whether it is open) */
     {
+        int open = s_open;
         SDL_AtomicUnlock(&s_lock);
-        return 0;
+        return !pixels && open;
     }
     unsigned bits = s_held, pressed = s_edges;
     s_edges = 0;

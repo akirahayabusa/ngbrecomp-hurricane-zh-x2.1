@@ -276,7 +276,9 @@ static void kernel_data_init(void)
                     fprintf(stderr, "  Launch data: type %u from title 0x%08X, path '%.64s'\n",
                             BRIDGE_MEM32(page), BRIDGE_MEM32(page + 4), (const char *)((uintptr_t)page + 8 + g_xbox_mem_offset));
                 }
-                /* Used: a later restart of this program (Return to Main Menu) is not a launch again. */
+                /* Used: a later restart of this program (Return to Main Menu, or the app started again on
+                 * Android) is not a launch again. */
+                remove(lp);
 #if defined(_WIN32)
                 _putenv_s("RECOMP_LAUNCH_PAGE", "");
 #else
@@ -6543,13 +6545,21 @@ static NTSTATUS ke_guest_event_wait(uint32_t va, DWORD timeout_ms)
         if (__atomic_load_n(ss, __ATOMIC_SEQ_CST) != 0 ||
             (gen && __atomic_load_n(gen, __ATOMIC_SEQ_CST) != gen0))
             continue;
+        DWORD r;
         if (timeout_ms == INFINITE) {
-            WaitForSingleObject(h, INFINITE);
+            r = WaitForSingleObject(h, INFINITE);
         } else {
             ULONGLONG now = GetTickCount64();
             if (now >= deadline)
                 return STATUS_TIMEOUT;
-            WaitForSingleObject(h, (DWORD)(deadline - now));
+            r = WaitForSingleObject(h, (DWORD)(deadline - now));
+        }
+        if (r == WAIT_FAILED) {   /* (the handle closed meanwhile, its VA's mapping replaced: the one now, or
+                                   * a short nap rather than a spin until SignalState is set, #286) */
+            HANDLE now_h = ke_object_handle(va);
+            if (now_h == h)
+                vcpu_nap_us(1000);
+            h = now_h;
         }
     }
 }

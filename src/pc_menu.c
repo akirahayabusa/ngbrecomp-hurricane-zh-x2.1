@@ -297,7 +297,7 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_LOADDETAIL, "Lower Detail Under Load" },
     { D_LOADDETAIL, "Eases off detail when busy, as on the Xbox; Ryu's shadow may flicker." },
     { T_RTHREAD, "Multithreaded Renderer" },
-    { D_RTHREAD, "Drawing on a thread of its own, for slower CPUs. May have bugs. Needs restart." },
+    { D_RTHREAD, "Drawing on a thread of its own, for slower CPUs. Needs restart." },
     { T_ALLWEAP, "All Weapons" },
     { D_ALLWEAP, "Every weapon, at Level 1 or at its highest level, with its ammunition. Turned off, they are taken back." },
     { T_ESSCHARGE, "Essence-Only Charging" },

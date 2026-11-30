@@ -247,7 +247,7 @@ cat	Controls	按键	P
 # --- 0.9.40-0.9.44 (Multithreaded Renderer, Clear, All Weapons, Essence-Only Charging, Skip Any Cutscene)
 	The buttons the prompts show. Auto: whichever controller or keyboard is in use.	提示显示的按键。自动：跟随正在使用的手柄或键盘	P
 	Multithreaded Renderer	多线程渲染	E
-	Drawing on a thread of its own, for slower CPUs. May have bugs. Needs restart.	在独立线程中绘制画面，适合性能低的CPU。可能有问题，重启游戏后生效	E
+	Drawing on a thread of its own, for slower CPUs. Needs restart.	在独立线程中绘制画面，适合性能低的CPU。重启游戏后生效	E
 	Clear	清晰	E
 	Sounds placed left and right. Clear: by level only. Console: as the Xbox, duller. Mixed: between the two.	把声音分到左右。清晰：只按音量定位。主机原版：与Xbox相同，声音不够清晰。混合：在两者之间	E
 	Mixed	混合	E
@@ -285,3 +285,9 @@ cat	Controls	按键	P
 # --- 0.9.83-0.9.84 (Shuriken Icon)
 	Shuriken Icon	手里剑图标	E
 	On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped.	开：装备手里剑或风车手里剑时，HUD 显示其图标	E
+# --- 1.0.0-1.0.6 (Controls: D-Pad Camera While Charging, Button Resolution)
+	D-Pad Camera While Charging	蓄力时十字键转镜头	E
+	While charging an Ultimate Technique the d-pad turns the camera; the left stick still aims the release.	蓄力绝技时用十字键转动镜头，左摇杆仍控制释放方向	E
+	Button Resolution	按键图标清晰度	E
+	Original: as sharp as the game's own buttons. High: drawn sharper, the Xbox buttons too.	原版：与游戏自己的按键图一样清晰。高：画得更清晰，Xbox 按键也是	E
+	High	高	E

@@ -17,6 +17,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include "launcher.h"
 #if defined(NGB_NV2A_VK)
@@ -101,6 +104,13 @@ static void snap_size(NgbSettings *s)
 
 void ngb_settings_snap_size(NgbSettings *s) { snap_size(s); }
 
+/* The touch controls' opacity (their button, Android): 30..100 percent in tens */
+int ngb_touch_opacity_value(int v)
+{
+    v = (v + 5) / 10 * 10;
+    return v < 30 ? 30 : v > 100 ? 100 : v;
+}
+
 /* The quick menu's size: 25 to 150 percent in quarters, or 0 (Off). A size saved before (in tens) is the
  * nearest quarter. */
 int ngb_quick_scale_value(int v)
@@ -151,6 +161,9 @@ void ngb_settings_load(NgbSettings *s)
     s->smooth_glow = 2;   /* Bloom On (#270): the game's bloom, steady at any render scale */
     s->talisman = 1;
     s->quick_menu_scale = 0;    /* the quick menu off unless chosen (Gameplay) */
+    s->touch_opacity = 100;     /* (the touch controls as 1.0.2 drew them) */
+    s->touch_layout = 1;        /* Classic (#285) */
+    s->touch_autohide = 0;      /* the touch controls always shown unless their hide button says (#285) */
     s->skip_intro = 0;
     s->show_launcher = 1;
 
@@ -160,7 +173,8 @@ void ngb_settings_load(NgbSettings *s)
     if (!f)
         return;
     s->width = s->height = 0;
-    int defaults = 0;   /* the defaults the file was written under (0: before 0.9.40, 3: 0.9.40, 4: 0.9.44, 5: 0.9.52, 6: 0.9.81) */
+    int defaults = 0;   /* the defaults the file was written under (0: before 0.9.40, 3: 0.9.40, 4: 0.9.44, 5: 0.9.52, 6: 0.9.81,
+                         * 7: 1.0.3) */
     while (fgets(line, sizeof line, f)) {
         char key[64], val[128];
         if (sscanf(line, " %63[^= ] = %127[^\r\n]", key, val) != 2)
@@ -215,6 +229,12 @@ void ngb_settings_load(NgbSettings *s)
             s->text_language = !SDL_strncasecmp(val, "en", 2) ? 1 : !SDL_strncasecmp(val, "ja", 2) ? 2 : 0;   /* english, en, Japanese, ja... */
         } else if (!strcmp(key, "bow_crosshair")) {
             s->bow_crosshair = atoi(val) != 0;
+        } else if (!strcmp(key, "touch_layout")) {
+            s->touch_layout = atoi(val) == 1;
+        } else if (!strcmp(key, "touch_opacity")) {
+            s->touch_opacity = ngb_touch_opacity_value(atoi(val));
+        } else if (!strcmp(key, "touch_autohide")) {
+            s->touch_autohide = atoi(val) == 1;
         } else if (!strcmp(key, "shuriken_icon")) {
             s->shuriken_icon = atoi(val) != 0;
         } else if (!strcmp(key, "hud_aspect")) {
@@ -270,22 +290,30 @@ void ngb_settings_load(NgbSettings *s)
      * gets it once, whatever it had */
     if (defaults < 6)
         s->positional_audio = 1;
+    /* 1.0.3 made Classic the touch layout's default (#285): every file from before gets it once (they all had the
+     * other written, chosen or not); its switch goes back */
+    if (defaults < 7)
+        s->touch_layout = 1;
     snap_size(s);
 }
 
 void ngb_settings_save(const NgbSettings *s)
 {
-    char path[1100];
+    char path[1100], tmp[1140];
     FILE *f;
+    static int seq;
 
+    /* Written whole to a file of its own, then put in place: the menus (renderer thread) and F11 (the
+     * window's thread) can save at once, and a reader never sees half a file. */
     config_path(path, sizeof path, 1);
-    f = fopen(path, "w");
+    snprintf(tmp, sizeof tmp, "%s.%d.tmp", path, __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED));
+    f = fopen(tmp, "w");
     if (!f) {
         fprintf(stderr, "settings: cannot write %s: %s\n", path, strerror(errno));
         return;
     }
     fprintf(f, "# Ninja Gaiden Black settings (the settings screen writes this file)\n");
-    fprintf(f, "defaults = 6\n");
+    fprintf(f, "defaults = 7\n");
     fprintf(f, "aspect = %s\n", ASPECT_NAMES[s->aspect]);
     fprintf(f, "window = %dx%d\n", s->width, s->height);
     fprintf(f, "fullscreen = %d\n", s->fullscreen);
@@ -315,6 +343,9 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "talisman_of_rebirth = %d\n", s->talisman);
     fprintf(f, "bow_crosshair = %d\n", s->bow_crosshair);
     fprintf(f, "shuriken_icon = %d\n", s->shuriken_icon);
+    fprintf(f, "touch_layout = %d\n", s->touch_layout);
+    fprintf(f, "touch_opacity = %d\n", ngb_touch_opacity_value(s->touch_opacity));
+    fprintf(f, "touch_autohide = %d\n", s->touch_autohide);
     fprintf(f, "text_language = %s\n", s->text_language == 2 ? "japanese" : s->text_language == 1 ? "english" : "auto");
     fprintf(f, "frame_interpolation = %d\n", s->frame_interp);
     fprintf(f, "audio_output = %d\n", s->audio_output);
@@ -322,7 +353,19 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "quick_menu_scale = %d\n", ngb_quick_scale_value(s->quick_menu_scale));
     fprintf(f, "skip_intro = %d\n", s->skip_intro);
     fprintf(f, "show_settings_at_startup = %d\n", s->show_launcher);
-    fclose(f);
+    if (fclose(f) != 0) {
+        remove(tmp);
+        return;
+    }
+#ifdef _WIN32
+    if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING))
+#else
+    if (rename(tmp, path) != 0)
+#endif
+    {
+        fprintf(stderr, "settings: cannot write %s\n", path);
+        remove(tmp);
+    }
 }
 
 double ngb_settings_aspect_ratio(const NgbSettings *s)
@@ -599,10 +642,12 @@ int ngb_launcher_run(NgbSettings *s)
         fprintf(stderr, "settings screen: %s\n", SDL_GetError());
         return 1;                /* no screen: just start */
     }
+    nv2a_mouse_filter_install(); /* motions the player didn't make (alt-tab back, a pointer at rest): none (#281) */
     win = SDL_CreateWindow(NGB_WINDOW_TITLE, SDL_WINDOWPOS_CENTERED,
                            SDL_WINDOWPOS_CENTERED, LW, LH,
                            SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     SDL_StopTextInput();         /* no typing here: no input method's window over it (see present_sdl.c) */
+    { extern void ngb_app_icon_window(void *); ngb_app_icon_window(win); }   /* (src/app_icon.c) */
     r = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED |
                                           SDL_RENDERER_PRESENTVSYNC) : NULL;
     if (r == NULL && win)
