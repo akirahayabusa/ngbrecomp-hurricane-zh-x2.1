@@ -5904,13 +5904,9 @@ extern int ngb_font_tex_n;
  * flat, the HUD's frames cropped (#312). Only with NGB_D3D_NO_QUADSNAP=1, or a turned quad, are they
  * taken in here. */
 
-static int quad_snapped(uint32_t verts)
+/* (Hurricane: the box test on its own, zh_glyph_bottom asks it too) */
+static int quad_boxed(uint32_t verts)
 {
-    static int nosnap = -1;
-    if (nosnap < 0)
-        nosnap = getenv("NGB_D3D_NO_QUADSNAP") != NULL;
-    if (nosnap)
-        return 0;
     float x0 = MEMF(verts), x1 = x0, y0 = MEMF(verts + 4), y1 = y0;
     for (int v = 1; v < 4; v++) {
         float x = MEMF(verts + v * 28), y = MEMF(verts + v * 28 + 4);
@@ -5929,13 +5925,56 @@ static int quad_snapped(uint32_t verts)
     return 1;
 }
 
+static int quad_snapped(uint32_t verts)
+{
+    static int nosnap = -1;
+    if (nosnap < 0)
+        nosnap = getenv("NGB_D3D_NO_QUADSNAP") != NULL;
+    return !nosnap && quad_boxed(verts);
+}
+
+/* Hurricane: the game draws a glyph of the 16 x 16 cells from 1.5 to 17 texels down its cell, so its last row of pixels
+ * blends in the second row of the cell below. The game's own font is empty there; x2.1's Chinese glyphs begin there:
+ * specks under the words, faint at 1x, plain above it since #312 leaves the edges to QuadSnap, which keeps what the
+ * console's pixel centres sample. The quad ends at 16.5 texels instead, its bottom moved up as much (the row left out is
+ * empty), so nothing is stretched. Only for a quad that is one such cell of a 256-wide page. */
+static void zh_glyph_bottom(uint32_t verts, float tw, float th)
+{
+    if (tw != 256.0f || !quad_boxed(verts))
+        return;
+    float lo[2], hi[2], y0 = MEMF(verts + 4), y1 = y0, size[2] = { tw, th };
+    for (int axis = 0; axis < 2; axis++) {
+        lo[axis] = hi[axis] = MEMF(verts + 20 + 4 * axis) * size[axis];
+        for (int v = 1; v < 4; v++) {
+            float t = MEMF(verts + v * 28 + 20 + 4 * axis) * size[axis];
+            if (t < lo[axis]) lo[axis] = t;
+            if (t > hi[axis]) hi[axis] = t;
+        }
+    }
+    for (int v = 1; v < 4; v++) {
+        float y = MEMF(verts + v * 28 + 4);
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+    }
+    float cu = 16.0f * floorf(lo[0] / 16.0f), cv = 16.0f * floorf(lo[1] / 16.0f);
+    if (fabsf(lo[0] - cu - 0.5f) > 0.05f || fabsf(hi[0] - cu - 16.5f) > 0.05f ||
+        fabsf(lo[1] - cv - 1.5f) > 0.05f || fabsf(hi[1] - cv - 17.0f) > 0.05f)
+        return;
+    float end = cv + 16.5f, yend = y0 + (y1 - y0) * (end - lo[1]) / (hi[1] - lo[1]);
+    for (int v = 0; v < 4; v++)
+        if (MEMF(verts + v * 28 + 24) * th > end) {
+            MEMF(verts + v * 28 + 24) = end / th;
+            MEMF(verts + v * 28 + 4) = yend;
+        }
+}
+
 static void edge_inset(uint32_t p, uint32_t verts)
 {
     static int off = -1;
     if (off < 0)
         off = getenv("NGB_NO_EDGE_INSET") != NULL;
     int scale = ngb_pc_setting(0);
-    if (scale <= 1 || off || quad_snapped(verts))
+    if (off)
         return;
     uint32_t def = sprite_def(MEM32(p) & 0xFFFF);
     if (!def)
@@ -5945,6 +5984,10 @@ static void edge_inset(uint32_t p, uint32_t verts)
         return;
     uint32_t fmt = MEM32(hdr + 0xC);
     float tw = (float)(1 << (fmt >> 20 & 0xF)), th = (float)(1 << (fmt >> 24 & 0xF));
+    int snapped = quad_snapped(verts);
+    zh_glyph_bottom(verts, tw, th);                     /* (Hurricane: the Chinese font's, at 1x too) */
+    if (scale <= 1 || snapped)
+        return;
     for (int axis = 0; axis < 2; axis++) {
         uint32_t off = 20 + 4 * axis;
         float lo = MEMF(verts + off), hi = lo;
