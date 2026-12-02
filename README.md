@@ -44,7 +44,8 @@ No game data is included. You need your own copy of the game and the x2.1 patch.
   costumes, Missions, the arcade game, Movie Theater; All Weapons, All Armlets and All Scrolls); a HUD on/off switch under Display and Positional Audio
   (Off / Clear / Mixed / Console, Mixed by default) under Sound; sound mixed on the PC (the game's DirectSound on a host mixer: positional 3D sound, the console's
   room reverb, and 5.1 surround with Audio Output Auto / Stereo / 5.1); about 250 MB of video memory at the default settings (was over 3 GB before 0.9.27), and
-  textures unused for 30 s give their memory back, so long sessions no longer run out of it.
+  textures unused for 30 s give their memory back, so long sessions no longer run out of it; SDL3 for controllers
+  on Windows and Linux, with the 2026 Steam Controller (since 1.0.7).
 - The arcade Ninja Gaiden on the Han's bar cabinet and in the main menu (once unlocked), recompiled as programs
   of their own (`NinjaTrilogy.exe`, `NinjaTomoe.exe`; upstream #18): the game hands over to it and back. With the
   text in Chinese the game starts the Japanese build, as on the Xbox.
@@ -135,6 +136,8 @@ Branch `hurricane`, merged with upstream as it moves on:
   camera. Camera Sensitivity, which changes only the speed, is kept.
 - Upstream's Intercept option (Gameplay, #109) is left out: x2.1 switches the Intercept in the game's own
   Controller Settings (Hurricane Pack / Black), and upstream's hand-written functions for it are the retail ones.
+- The icon's picture is our own (upstream's code, our `ngb.ico`), and the Chinese glyphs' quads end before the next
+  row of x2.1's font page (`zh_glyph_bottom` in `src/pause_tab.c`).
 
 ## Building from source (Windows)
 
