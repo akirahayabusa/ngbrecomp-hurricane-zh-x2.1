@@ -26,6 +26,8 @@ for lib in $(ldd "$app/usr/bin/$exe" | awk '/=>/ {print $3}'); do
     libSDL2-2.0.so*|libglib-2.0.so*|libpcre.so*|libepoxy.so*) cp -L "$lib" "$app/usr/lib/" ;;
     esac
 done
+# SDL3, which sdl2-compat (the libSDL2 above) opens at run time, beside it: not in ldd's list (1.0.7, #310)
+cp -L /usr/local/lib/libSDL3.so.0 "$app/usr/lib/"
 
 qtp=$(dirname "$(dirname "$(find /usr/lib -path "*qt6/plugins/platforms/libqxcb.so" | head -1)")")
 mkdir -p "$app/usr/plugins"
@@ -59,7 +61,7 @@ cp "$repo/packaging/d3d-seed.bin" "$share/d3d-seed.bin"
 cp "$repo/packaging/shader-seed/states.bin" "$repo/packaging/shader-seed/pipelines.bin" "$share/shader-seed/"
 lic=$app/usr/share/licenses/NinjaGaidenBlack
 mkdir -p "$lic"
-cp "$repo"/assets/fonts/OFL-*.txt "$repo/assets/prompts/License-Xelu.txt" "$lic/"
+cp "$repo"/assets/fonts/OFL-*.txt "$repo/src/LICENSE-Pillow.txt" "$lic/"   # (Xelu's prompts gone in 1.0: Pillow's code in src/game_prompts.c)
 cp "$repo/LICENSE" "$repo/THIRD_PARTY.md" "$lic/"
 cp "$repo/src/d3d/NOTICE" "$lic/NOTICE-renderer.txt"
 cp "$repo/src/audio/NOTICE" "$lic/NOTICE-audio.txt"
@@ -76,6 +78,7 @@ GenericName=Ninja Gaiden Black Hurricane (static recompilation)
 Comment=The Hurricane x2.1 build (Chinese / English), recompiled for Linux with Vulkan; asks for your own vb-zh-x2.1 disc image
 Exec=$exe %f
 Icon=ngb-hurricane-zh-x2.1
+StartupWMClass=ngb-hurricane-zh-x2.1
 Categories=Game;ActionGame;
 Terminal=false
 DESKTOP

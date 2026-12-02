@@ -4,7 +4,6 @@
 set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
 LLVM_VERSION=22
-SDL2_VERSION=2.32.10
 GLSLANG_VERSION=16.6.0
 
 apt-get update
@@ -28,13 +27,9 @@ rm -f /tmp/llvm.sh
 
 apt-get install -y --no-install-recommends libglib2.0-dev libepoxy-dev
 
-wget -qO /tmp/sdl.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VERSION}/SDL2-${SDL2_VERSION}.tar.gz
-tar -xzf /tmp/sdl.tar.gz -C /tmp
-cmake -S /tmp/SDL2-${SDL2_VERSION} -B /tmp/sdl-build -G Ninja \
-     -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_INSTALL_PREFIX=/usr/local \
-     -DSDL_STATIC=OFF -DSDL_SHARED=ON -DSDL_TEST=OFF
-cmake --build /tmp/sdl-build && cmake --install /tmp/sdl-build
-rm -rf /tmp/sdl.tar.gz /tmp/SDL2-${SDL2_VERSION} /tmp/sdl-build
+# SDL3 with sdl2-compat as the SDL2 the game links (1.0.7, #310), as upstream's Dockerfile; setup_sdl3.sh alone adds it
+# to a VM set up before
+bash "$(dirname "$0")/setup_sdl3.sh"
 
 git clone --depth 1 -b ${GLSLANG_VERSION} https://github.com/KhronosGroup/glslang /tmp/glslang
 cmake -S /tmp/glslang -B /tmp/glslang-build -G Ninja -DCMAKE_BUILD_TYPE=Release \

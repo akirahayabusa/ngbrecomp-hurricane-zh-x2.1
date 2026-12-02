@@ -8,7 +8,8 @@ recompiler options): upstream's Linux pipeline is not used.
   (`-cpu max` stops with "Unexpected VP exit code 4"); SSH on 127.0.0.1:2222. The Ubuntu cloud image is set up once
   with cloud-init (NoCloud over HTTP, `-smbios ... ds=nocloud;s=http://10.0.2.2:8765/`); afterwards
   `/etc/cloud/cloud-init.disabled`, or each boot waits for that server.
-- `setup_linux.sh` -- the AppImage environment, as upstream's `packaging/appimage/Dockerfile` (run with sudo).
+- `setup_linux.sh` -- the AppImage environment, as upstream's `packaging/appimage/Dockerfile` (run with sudo);
+  `setup_sdl3.sh` -- its SDL3 and sdl2-compat alone, for a VM set up before 1.0.7.
 - `appimage_hurricane.sh <version>` -- upstream's `packaging/appimage/build.sh` with this fork's names and update
   information (`gh-releases-zsync|akirahayabusa|ngbrecomp-hurricane-zh-x2.1|latest|NGB_Hurricane_PC_*_x86_64.AppImage.zsync`),
   after `cmake`/`ninja` of the game in `~/out/build` (clang, `-static-libstdc++ -static-libgcc -fuse-ld=lld`).
