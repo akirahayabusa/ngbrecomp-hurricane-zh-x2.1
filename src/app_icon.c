@@ -76,10 +76,6 @@ static const uint8_t *icon256(void)
 /* The window's icon (a window of ours just made): Windows' taskbar and title bar, X11's. */
 void ngb_app_icon_window(void *sdl_window)
 {
-    /* Hurricane: the program's own icon stays (user 2026-11-30: ours, as the program file's and the package's) */
-    (void)sdl_window;
-    if (!getenv("NGB_GAME_ICON"))
-        return;
 #ifndef __ANDROID__
     const uint8_t *px = sdl_window ? icon256() : NULL;
     if (!px)
@@ -125,7 +121,7 @@ void ngb_app_icon_setup(const char *game_dir)
         }
     }
 #if defined(__linux__) && !defined(__ANDROID__)
-    if (getenv("NGB_NO_ICON") || getenv("NGB_TEST_HIDDEN") || !getenv("NGB_GAME_ICON"))   /* (Hurricane: ours, the AppImage's) */
+    if (getenv("NGB_NO_ICON") || getenv("NGB_TEST_HIDDEN"))
         return;
     const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
     char base[4200], path[4400];
