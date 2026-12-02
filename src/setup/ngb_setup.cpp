@@ -368,7 +368,7 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     QApplication::setApplicationName("Ninja Gaiden Black");
-    QApplication::setDesktopFileName("ninja-gaiden-black");
+    QApplication::setDesktopFileName("ngb-hurricane-zh-x2.1");   // Hurricane: our AppImage's entry (NGB_EXE_NAME)
 
     QString installTo;
     const QStringList args = app.arguments();

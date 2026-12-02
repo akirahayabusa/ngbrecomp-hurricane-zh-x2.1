@@ -13,6 +13,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE   /* cpu_set_t, sched_setaffinity */
 #endif
+#include "hurricane_version.h"   /* NGB_DATA_NAME */
 #include <android/api-level.h>
 #include <android/log.h>
 #include <dirent.h>
@@ -262,7 +263,7 @@ static void take_settings(const char *base)
 {
     char from[1024], dir[1024], to[1100];
     snprintf(from, sizeof from, "%s/settings.ini", base);
-    snprintf(dir, sizeof dir, "%s/config/NinjaGaidenBlack", base);
+    snprintf(dir, sizeof dir, "%s/config/" NGB_DATA_NAME, base);
     snprintf(to, sizeof to, "%s/settings.ini", dir);
     FILE *in = fopen(from, "rb");
     if (!in)
