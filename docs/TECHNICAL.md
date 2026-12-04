@@ -135,7 +135,9 @@ from Linux x86-64:
   their extensions (`instance.c`; `NV2A_VK_NO13=1` forces that path on the desktop, for testing). On an
   Adreno whose own driver lacks them, Turnip (Mesa's Vulkan driver for Adreno, built from Mesa's
   release by `packaging/android/build.sh`) is loaded for the app by libadrenotools (`src/android_gpu.c`,
-  through `nv2a_vk_custom_loader`; no setting, `NGB_GPU_DRIVER=system|turnip` forces one for testing);
+  through `nv2a_vk_custom_loader`; no setting, `NGB_GPU_DRIVER=system|turnip` forces one for testing;
+  `NGB_GPU_DRIVER_FILE` loads the player's own `.so` from `drivers/`, copied first into the app's private
+  storage since nothing loads from shared storage, falling back to the usual choice when it fails);
   the window's surface is then made through that loader (`present_sdl.c`).
 - **Defaults:** fullscreen, the Multithreaded Renderer on (60 fps against 42-58 without on a Pixel 9a), with
   256 KB Direct3D kick-offs (docs/renderer.md: the demo's 30-40 fps stretches on a Pixel 4a at 55-60).
@@ -269,10 +271,32 @@ code sets (0x7F1A94 + n); a cheat that writes sets them all. Unlocks also has Al
 Costumes (saved): the Costume Selection at New Game offers every costume, as after clearing
 the game, through the same flag function as All Difficulties (flags 1-4). The game has eight costumes (chr_ryu.afs, chr_ryua-g.afs) and its Costume Selection
 lists five (0 and 4-7, the table at 0x3E9D10), the locked ones as white shapes, as here too
-(`src/costume_menu.c`; until 0.9.73 the locked ones were left out, #246), and with All Costumes on costumes
-1-3 too, after the game's five:
-the game has no pictures of them, so each is its default costume's picture as a silhouette with
-the name across it (EXTRA 1-3, made at run time from the player's copy, `src/pause_tab.c`).
+(`src/costume_menu.c`; until 0.9.73 the locked ones were left out, #246). After the game's five come costumes 2
+(FUTURE, NG2004's Ninja of the Future) and 1 (SHINOBI, the Shinobi Shozoku), always listed: locked, as the game's
+own, with the game's unused first two shapes of cos_menu.spr (0x755-0x756); unlocked, the default costume's
+picture as a silhouette with the name across it (made at run time from the player's copy, `src/pause_tab.c`), or
+the player's own picture, without the name, from the texture packs' folder: `costume_shinobi` and
+`costume_future`, `.png` or `.dds` (DXT1/3/5, 32-bit, or 8-bit with a palette), drawn at the game's pictures' size
+(256x512; larger ones halved until they fit 512x1024).
+What unlocks them follows Ninja Gaiden (2004) (#316, #264), read from the system data the game keeps its records in:
+SHINOBI with any clear of the story (flag 7, Hard unlocked, 0xDB9472), FUTURE with a Master Ninja clear
+(sub_001DADC0 at the end of the story sets 0xDB9868 + the difficulty, 0x589755 0 Ninja Dog to 4 Master Ninja, from 1
+to 0, and the clear time at 0xDB9870 + 4 x the difficulty; the Ranking's upload sets the byte back), both with All Costumes or the game's four costumes all earned (as before, #253).
+Costume 3 is not offered: it is the default costume cursed. Any costume can be worn cursed, the Fiend Curse of the
+2004 game, after a Very Hard or Master Ninja clear (flag 9, 0xDB9474) or with All Costumes: chosen with the right
+trigger or Shift held (Doku's pain sound: chr_doku.afs, doku.wva's 33rd line, doku_j.wva's 47th with Japanese
+voices, 0xDB9413 0; read on a thread of its own and played at the game's Voice Volume, 0x44D460;
+`NGB_QUIET_CONFIRM=1` silences it and Ryu's below), and without the curse otherwise. The
+saved game's model variant for Ryu (0x5896FC, 1 cursed) is then set as the next area starts (`sub_002FC190`, which
+gives it to Ryu in a game under way; as a New Game or a mission starts, where it gives nothing, the recomp gives it
+there, after the same check of the model the game makes); from Load Game's Costume only if the save loaded wears the
+costume chosen, and a pick backed out of to the main menu is dropped. In chapter 15 (0xDB9AC6 15, counted from 1),
+where the story's own curse is on him (Doku's at the end of chapter 14), a pick without the curse leaves it. The triggers are player 1's controller's, as read in the last half second.
+The game's choice (the Legendary Black Falcon's picture) chosen cursed is costume 3, the game's own cursed Ryu (the
+game would otherwise put on the Shinobi Shozoku for the first chapter). Chosen with the left trigger or Ctrl, after
+any clear or with All Costumes, it is costume 0, the Legendary Black Falcon itself, from the first chapter too (the
+curse wins when both are held), and at New Game (not a mission: the main menu's choice, 0xC075C0 +0x90) Ryu plays a
+confirmation line: cmn.afs, ryu.wva's 72nd line, ryu_j.wva's 77th.
 Debugging aids there: `NGB_CHEATS=111` turns them on at start, `NGB_POKE=addr:bytes:value,...`
 writes guest memory every frame (only while the file `NGB_POKE_GATE` names exists, if set) and
 `NGB_MEMDUMP=<dir>` dumps the 64 MB of guest memory each time `<dir>/dump.now` appears.
@@ -306,6 +330,10 @@ of panels drawn over the game (a chapter clear: an element about the middle of t
 of its width and nearly half its height, across its middle -- an area's name is not one -- for 4 frames
 running; over after 8 without) is kept whole in
 the middle, as a menu: what is inside the panel's box goes with it, the HUD around it stays where it is. At 4:3 the game is in its 4:3 mode and everything is its 4:3 picture.
+Display > "Menus and Screens" Corrected (setting 53, `menu_aspect`, #301) draws those 2D screens -- the menus,
+the pause menu, chapter cards, clear screens -- at 4:3 instead of 16:9, the shape they have in the game's 4:3
+mode: the same box (`ngb_menu_box`, src/pc_menu.c) narrows their draws, places the filled bars and maps the
+mouse. A menu over the paused game (the save statue's) is narrowed with the paused game left around it.
 Display > "HUD Aspect" Corrected (setting 42, `NGB_HUD_FIXED=1` too) keeps that same widescreen mode and
 only narrows the HUD's elements -- each about its side or corner, as "HUD Style" Compact makes them smaller
 -- to their own 4:3 shape; everything else (Game Over, item messages, Ayane's letters, subtitles) is drawn

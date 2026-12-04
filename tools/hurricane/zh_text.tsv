@@ -13,7 +13,7 @@ ctx	en	zh	use
 	Anti-Aliasing (MSAA)	抗锯齿	E
 	Smooths the edges of the 3D; 2x to 8x samples a pixel.	多重采样抗锯齿（MSAA），平滑3D画面边缘	E
 	Off	关	E
-	On	开	P
+	On	开	E
 	Shadow Resolution	阴影分辨率	E
 	Display	显示模式	E
 	V-Sync	垂直同步	E
@@ -292,3 +292,21 @@ cat	Controls	按键	P
 	Button Resolution	按键图标清晰度	E
 	Original: as sharp as the game's own buttons. High: drawn sharper, the Xbox buttons too.	原版：与游戏自己的按键图一样清晰。高：画得更清晰，Xbox 按键也是	E
 	High	高	E
+# --- 1.0.8-1.1.0 (volumes, Default Settings, Lock Cheats, Field of View, Menus and Screens)
+	Music Volume	音乐音量	E
+	Sound Effects Volume	音效音量	E
+	Voice Volume	语音音量	E
+	Sets the music volume.	设置音乐的音量	E
+	Sets the sound effects volume.	设置音效的音量	E
+	Sets the voice volume.	设置角色语音的音量	E
+	Default Settings	恢复默认设置	P
+	Every setting on this page as it was at the first start.	本页的设置全部恢复为第一次启动时的状态	E
+	Lock Cheats	锁定作弊	E
+	Every cheat and unlock off, and Cheats asks "Do you want to use cheats?" again.	关闭全部作弊与解锁，下次进入作弊页时再次确认是否使用	E
+	Turns every cheat and unlock off, and hides Cheats until "Do you want to use cheats?" in RECOMP SETTINGS is answered Yes again.	关闭全部作弊与解锁，并隐藏作弊页，直到在重编设置中再次选择使用作弊	P
+	Field of View	视野	E
+	How much the camera shows in play, from top to bottom. 50 is the game's own; the cutscenes keep it.	游戏中镜头从上到下能看到多少。50为原版，过场动画保持原版	E
+	How much the camera shows in play, from top to bottom. 50 is the game's own (Original); the cutscenes keep it.	游戏中镜头从上到下能看到多少。50为原版，过场动画保持原版	P
+	50 (Original)	50（原版）	E
+	Menus and Screens	菜单与画面	E
+	Corrected: the menus, chapter cards and other full screens at 4:3 on a wide screen, the sides filled.	修正：菜单、章节标题等整个画面以4:3显示，两侧自动填满	E

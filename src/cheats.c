@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "xbox_memory_layout.h"
 
@@ -33,6 +34,33 @@
 #define ENV_ONCE(name) (__extension__({ static const char *v_ = (const char *)1; \
     if (v_ == (const char *)1) v_ = getenv(name); v_; }))
 
+
+/* The in-game OPTIONS' "Text and Subtitles" (#318). The game takes its text language from the dashboard's at every
+ * boot (sub_001DA830: 0 Japanese, 1 English, into 0x00DB9890, which OPTIONS changes too), so a choice made there
+ * was English again at the next start. Here a change after the boot's own value is kept as settings.ini's
+ * text_language, which the next boot hands the game as the dashboard's (src/main.c). */
+static void __attribute__((unused)) text_language_tick(void)
+{
+    extern uint32_t xbox_XcLanguage;   /* (ULONG: 32 bits everywhere) */
+    extern void ngb_text_language_chosen(int japanese);
+    static int armed, last;
+    uint32_t v = *(volatile uint32_t *)XBOX_PTR(0x00DB9890u);
+    int boot = xbox_XcLanguage == 2 ? 0 : 1;
+    if (v > 1)
+        return;
+    if (!armed) {   /* (0 before the boot sets it: only once it holds the boot's value) */
+        if ((int)v == boot) {
+            armed = 1;
+            last = boot;
+        }
+        return;
+    }
+    if ((int)v != last) {
+        last = (int)v;
+        fprintf(stderr, "[LANG] text language chosen: %s\n", v ? "English" : "Japanese");
+        ngb_text_language_chosen(v == 0);
+    }
+}
 
 static void memdump_tick(void)
 {
@@ -1453,6 +1481,20 @@ static void cheat_tick(void)
             s_cheat[i] = e[i] == '1' || (i == 6 && e[i] == '2') ? e[i] - '0' : 0;   /* (All Weapons: 2 Max Level) */
         env_read = 1;
     }
+    {   /* NGB_TEST_DIE=<file>: debugging, Ryu's health to nothing once while the file exists (the file removed), the
+         * game's own check kept right -- a Game Over for tests */
+        static const char *die = (const char *)1;
+        if (die == (const char *)1)
+            die = getenv("NGB_TEST_DIE");
+        if (die && MEM16(0x58A564) && MEM16(0x58A564) < 0x8000 && access(die, F_OK) == 0) {
+            remove(die);
+            for (int i = 0; i < 8; i++)
+                if (MEM16(0x58A524 + 2 * i) != 0xFFFF)
+                    MEM16(0x58A534 + 2 * i) = 0;
+            MEM16(0x58A566) = 0;
+            cheat_wrote();
+        }
+    }
     if (health_fill()) {                               /* Infinite Health */
         static int told;
         if (!told++ && getenv("NGB_CHEAT_LOG"))
@@ -1535,6 +1577,7 @@ void ngb_frame_tick(void)
     { extern void ngb_tab_game_frame(void); ngb_tab_game_frame(); }   /* src/ingame_menu.c: the pause tab's page (#261) */
     { extern void ngb_camera_frame(void); ngb_camera_frame(); }   /* src/camera.c: which view the stick turns */
     { extern void ngb_quick_tick(void); ngb_quick_tick(); }
+    { extern void ngb_volume_tick(void); ngb_volume_tick(); }   /* src/pause_tab.c: a volume changed there, saved */
     { extern void ngb_render_list_frame(void); ngb_render_list_frame(); }   /* src/render_list.c: its nodes back */
     pos_tick();
     { extern void ngb_ut_charge_frame(void); ngb_ut_charge_frame(); }   /* src/ut_charge.c: Essence-Only Charging */
@@ -1547,6 +1590,8 @@ void ngb_frame_tick(void)
     ngb_aspect_frame_end();
     ngb_aspect_tick();
     cheat_tick();
+    /* (Hurricane: no text_language_tick -- x2.1 starts in Chinese every time, localization docs/17; the OPTIONS' choice
+     * lasts till the program ends, as on the Xbox: user 2026-12-04) */
     memdump_tick();
     poke_tick();
 #ifndef _WIN32
