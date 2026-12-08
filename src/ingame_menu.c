@@ -166,6 +166,11 @@ static int setting_of(const NgbSettings *s, int which)
     case 51: return s->fov;
     case 52: return s->boss_names;
     case 53: return s->menu_aspect;
+    case 54: return s->skip_death_screen;
+    case 55: return s->auto_chapter_screen;
+    case 56: return s->mouse_bow_aim;
+    case 58: return s->keep_60fps;
+    case 59: return s->right_stick_bow_aim;
     case 48: return s->touch_layout;
     case 49: return ngb_touch_opacity_value(s->touch_opacity);
     case 50: return s->touch_autohide;
@@ -174,6 +179,7 @@ static int setting_of(const NgbSettings *s, int which)
     case 33: return s->essence_charging;
     case 34: return s->skip_cutscenes;
     case 36: return s->responsive_menus;
+    case 35: return s->gpu_driver;
     case 25: return s->audio_output;
     default: return s->show_fps;
     }
@@ -195,6 +201,8 @@ int ngb_pc_setting(int which)
         return ngb_cheat(which - 17);
     if (which == 32 || which == 37 || which == 38 || which == 39)   /* all weapons, armlets, scrolls, one hit kill */
         return ngb_cheat(which == 32 ? 6 : which - 30);
+    if (which == 57)                                   /* auto guard */
+        return ngb_cheat(10);
     if (which == 14 || which == 16 || which == 17) {
         ngb_pc_setting(0);
         return which == 14 ? s_running.all_difficulties : which == 16 ? s_running.all_costumes : s_running.movie_43;
@@ -219,7 +227,7 @@ int ngb_pc_setting_default(int which)
     if (which >= 60 && which <= 62)
         return ngb_volume_default(which - 60);
     if ((which >= 11 && which <= 17) || which == 21 || which == 22 || (which >= 26 && which <= 28) || which == 32 ||
-        (which >= 37 && which <= 39))
+        (which >= 37 && which <= 39) || which == 57)
         return 0;
     NgbSettings d;
     ngb_settings_defaults(&d);
@@ -230,7 +238,7 @@ int ngb_pc_setting_default(int which)
  * cheats?" is answered Yes */
 void ngb_cheats_lock(void)
 {
-    static const int all[] = { 11, 12, 13, 14, 15, 16, 21, 22, 26, 27, 28, 32, 37, 38, 39 };
+    static const int all[] = { 11, 12, 13, 14, 15, 16, 21, 22, 26, 27, 28, 32, 37, 38, 39, 57 };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
         ngb_pc_set_setting(all[i], 0);
     ngb_pc_set_setting(46, 0);
@@ -243,9 +251,9 @@ void ngb_pc_set_setting(int which, int value)
         return;
     }
     if ((which >= 11 && which <= 13) || which == 15 || which == 21 || which == 22 || which == 32 || which == 37 ||
-        which == 38 || which == 39) {
-        ngb_cheat_set(which == 32 ? 6 : which >= 37 ? which - 30 : which == 15 ? 3 : which >= 21 ? which - 17 :
-                      which - 11, value);
+        which == 38 || which == 39 || which == 57) {
+        ngb_cheat_set(which == 57 ? 10 : which == 32 ? 6 : which >= 37 ? which - 30 : which == 15 ? 3 :
+                      which >= 21 ? which - 17 : which - 11, value);
         return;
     }
     ngb_pc_setting(0);
@@ -281,6 +289,11 @@ void ngb_pc_set_setting(int which, int value)
     case 51: s_running.fov = value == 0 || (value >= 55 && value <= 100) ? value : 0; break;
     case 52: s_running.boss_names = value < 0 || value > 2 ? 0 : value; break;
     case 53: s_running.menu_aspect = !!value; break;
+    case 54: s_running.skip_death_screen = !!value; break;
+    case 55: s_running.auto_chapter_screen = !!value; break;
+    case 56: s_running.mouse_bow_aim = !!value; break;
+    case 58: s_running.keep_60fps = !!value; break;   /* at the next frame (src/keep_60fps.c) */
+    case 59: s_running.right_stick_bow_aim = !!value; break;
     case 48: s_running.touch_layout = value == 1; break;   /* (src/touch_pad.c's switch) */
     case 49: s_running.touch_opacity = ngb_touch_opacity_value(value); break;   /* (src/touch_pad.c, at once) */
     case 50: s_running.touch_autohide = value == 1; break;   /* (src/touch_pad.c's hide button) */
@@ -289,6 +302,7 @@ void ngb_pc_set_setting(int which, int value)
     case 33: s_running.essence_charging = !!value; break;
     case 34: s_running.skip_cutscenes = !!value; break;
     case 36: s_running.responsive_menus = !!value; break;
+    case 35: s_running.gpu_driver = value == 1; break;   /* at the next start (src/android_gpu.c) */
     case 25:   /* the mixer's at the next start; the arcade's at its next */
         s_running.audio_output = value < 0 ? 0 : value > 2 ? 2 : value;
         ngb_audio_set_output(s_running.audio_output);
@@ -329,7 +343,7 @@ int ngb_cheats_unlocked(void)
         return 1;
     int on = ngb_pc_setting(14) || ngb_pc_setting(16) || ngb_pc_setting(26) || ngb_pc_setting(27) ||
              ngb_pc_setting(28);
-    for (int i = 0; i < 10 && !on; i++)
+    for (int i = 0; i < 11 && !on; i++)
         on = ngb_cheat(i);
     if (on)
         ngb_pc_set_setting(46, 1);
@@ -969,6 +983,14 @@ static volatile uint64_t s_move_ms;   /* when the mouse last moved */
  * brightest being its cursor -- a press of the pad at a time, when the
  * mouse has moved onto another item; a click moves there, then presses A
  * (on no item: A, for screens that wait for any button). */
+/* A click's press on the row reached: A -- or on a RECOMP SETTINGS value row Right, which A leaves alone there (the
+ * values change with Left/Right, as the game's Options' own), so a click stepped nothing (src/pc_menu.c) */
+static void confirm_press(void)
+{
+    extern int ngb_pc_value_row_now(void);
+    pulse_push(ngb_pc_value_row_now() ? XBOX_GAMEPAD_DPAD_RIGHT : 0x100 | 0x01);
+}
+
 static void hover_tick(void)
 {
     static unsigned seen_move, seen_click;
@@ -1136,7 +1158,7 @@ static void hover_tick(void)
         if (row >= 0 && cnt >= 2 && cnt == rows && row < cnt) {
             if (row == idx) {
                 if (confirm)
-                    pulse_push(0x100 | 0x01);
+                    confirm_press();
                 done_group = target_group;
                 done_id = target_id;
                 target_group = 0;
@@ -1162,7 +1184,7 @@ static void hover_tick(void)
         if (mono_ms() - since < 1200)
             return;
         if (confirm && tgt >= 0 && target_kind != 2)   /* never A on a row not reached */
-            pulse_push(0x100 | 0x01);
+            pulse_push(0x100 | 0x01);   /* (A: given up, the cursor may not be on the row clicked -- Right would step another) */
         done_group = target_group;
         done_id = target_id;
         target_group = 0;
@@ -1171,7 +1193,7 @@ static void hover_tick(void)
     }
     if (it[sel].str == target_id) {                    /* there */
         if (confirm)
-            pulse_push(0x100 | 0x01);
+            confirm_press();
         done_group = target_group;
         done_id = target_id;
         target_group = 0;
@@ -1219,7 +1241,7 @@ static void game_point(Uint32 window_id, int x, int y, float *gx, float *gy)
         extern int ngb_2d_stretched(void);
         extern void ngb_menu_box(float *kx, float *ky);
         float k = ngb_hud_shape(), ky = 1.0f;
-        if (ngb_2d_stretched())     /* kept 16:9 (or 4:3, Menus and Screens): narrowed or shortened to it */
+        if (ngb_2d_stretched())     /* kept 16:9 (or 3:2, Menus and Screens): narrowed or shortened to it */
             ngb_menu_box(&k, &ky);
         if (*gx >= 0 && k > 0)
             *gx = 360.0f + (*gx - 360.0f) / k;

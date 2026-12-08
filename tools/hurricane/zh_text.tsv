@@ -310,3 +310,20 @@ cat	Controls	按键	P
 	50 (Original)	50（原版）	E
 	Menus and Screens	菜单与画面	E
 	Corrected: the menus, chapter cards and other full screens at 4:3 on a wide screen, the sides filled.	修正：菜单、章节标题等整个画面以4:3显示，两侧自动填满	E
+# --- 1.1.1-1.1.4 (Skip Death Screen, Auto Chapter Screen, Keep 60 FPS, Auto Guard, GPU Driver, the bow's aim)
+	Skip Death Screen	跳过死亡画面	E
+	After dying, Continue is chosen at once and the stage starts again, as NG2's option.	死后立即选择继续，从本关重新开始，与二代的选项相同	E
+	Auto Chapter Screen	自动跳过章节画面	E
+	The chapter card and the text after loading go on by themselves, without a button.	读档后的章节标题与说明文字自动继续，不必按键	E
+	Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled.	修正：菜单、章节标题等整个画面以原本的3:2比例显示，两侧自动填满	E
+	Keep 60 FPS	保持60帧	E
+	On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same.	开：游戏中以30帧显示的场景（如飞行船里的火花）以60帧显示，游戏速度不变	E
+	GPU Driver	显卡驱动	E
+	Phone: the phone's own Vulkan driver. Turnip: Mesa's, built into the app. Needs a restart of the game.	手机：使用手机自带的Vulkan驱动。Turnip：使用程序内置的Mesa驱动。需要重新启动游戏	E
+	Phone	手机	E
+	Auto Guard	自动防御	E
+	Ryu blocks every hit he could block, as if Block were pressed. For this session only.	龙能挡下的攻击全部自动防御，如同按下防御键。仅本次有效	E
+	Mouse Aims the Bow	鼠标瞄准弓箭	P
+	Right Stick Aims the Bow	右摇杆瞄准弓箭	P
+	Aiming a bow in first person, the mouse turns the aim directly, at Camera Sensitivity. Off: only the keys aim.	架弓瞄准时用鼠标直接瞄准，速度按镜头灵敏度。关：只用按键	P
+	Aiming a bow in first person, the right stick aims too. Off: only the left stick aims.	架弓瞄准时右摇杆也能瞄准。关：只用左摇杆	P

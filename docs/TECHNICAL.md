@@ -135,10 +135,21 @@ from Linux x86-64:
   their extensions (`instance.c`; `NV2A_VK_NO13=1` forces that path on the desktop, for testing). On an
   Adreno whose own driver lacks them, Turnip (Mesa's Vulkan driver for Adreno, built from Mesa's
   release by `packaging/android/build.sh`) is loaded for the app by libadrenotools (`src/android_gpu.c`,
-  through `nv2a_vk_custom_loader`; no setting, `NGB_GPU_DRIVER=system|turnip` forces one for testing;
-  `NGB_GPU_DRIVER_FILE` loads the player's own `.so` from `drivers/`, copied first into the app's private
-  storage since nothing loads from shared storage, falling back to the usual choice when it fails);
-  the window's surface is then made through that loader (`present_sdl.c`).
+  through `nv2a_vk_custom_loader`, decided once, by whichever of the GPU's thread and the menus asks first).
+  Graphics > GPU Driver (setting 35, `gpu_driver = phone|turnip`, at the next start) is offered only on an
+  Adreno where both work: the phone's own driver passes the checks and Turnip, loaded beside it, finds the GPU
+  and passes them too; elsewhere the row is taken out of both menus and the choice is as before (#151: a choice
+  of a driver that does not work kept the game from starting, the menu included). A start with Turnip chosen
+  writes `gpu-turnip-start.txt` in the save folder before Vulkan starts and removes it after 300 of the game's
+  frames and 300 pictures handed to the screen; found at the next start, the phone's driver is used and the
+  setting set back. The look at Turnip on a phone that never loaded it before leaves `gpu-turnip-probe.txt`
+  while it runs (and is skipped when it cannot be written): left by a crash, that version does not look again
+  until it is deleted; an update tries again. In order: `NGB_GPU_DRIVER_FILE` (the player's own `.so` from
+  `drivers/`, copied first into the app's private storage since nothing loads from shared storage, falling back
+  to the usual choice when it fails), `NGB_GPU_DRIVER=system|turnip` (for testing; no row), then the above.
+  `NGB_TEST_GPU_BOTH=1` (testing) takes an Adreno's own driver that lacks the features for one that has them,
+  showing the row; its Phone still starts with Turnip. The window's surface is then made through that loader
+  (`present_sdl.c`).
 - **Defaults:** fullscreen, the Multithreaded Renderer on (60 fps against 42-58 without on a Pixel 9a), with
   256 KB Direct3D kick-offs (docs/renderer.md: the demo's 30-40 fps stretches on a Pixel 4a at 55-60).
   The arcade programs and Return to Main Menu's restart are not there yet (no programs to start beside
@@ -208,6 +219,14 @@ offered too: the Missions menu asks a byte per mission (0xDB95AC + its number, b
 cleared; the game offers ten as Missions is earned and the rest as missions are cleared), and its
 reads (four lifted functions in `src/main_menu.c`) see bit 0 set; nothing written there either.
 
+Auto Guard (Cheats; `src/auto_guard.c`, #142): the hit's reaction is picked in sub_0001ACD0 -- guarding
+(states 3, 12, 13 of the player block's +6) blocks, and from most other states so does Block pressed that tick
+(0x47A568, set by sub_00015FB0 when Ryu's move lets a guard cut in: its move data's kinds 0xB-0xD, a hit's
+reaction after 10 frames, a jump after its first); a hit flagged unblockable (flags' 8) lands anyway. With the
+cheat on, sub_00015FB0 notes where it asks for the button (on the ground: the object's +0x279C not 1, the air
+left out), and sub_0001ACD0 (Hurricane: x2.1's, src/hurricane_guard.c) takes that as Block pressed; nothing is pressed, so his moves (which also read
+0x47A568 to cancel into the guard) are left alone.
+
 Essence-Only Charging (Gameplay; `src/ut_charge.c`, #120): while Ryu is in a charging action (kind 0xB9,
 the player block's +4 at 0x4968B0), sub_00023520 counts its frames in 0x5895E4 and raises the charge
 level 0x5895E2 when the count reaches either of two marks (0x5895E6, 0x5895E8: about 100 and 220 frames,
@@ -231,6 +250,19 @@ and cleared by the script's own commands in sub_001DD300). The function is taken
 the watched test passed while the option is on; a cutscene its script never makes skippable still is not, and
 the watched bytes are not written, so saves do not change. The same option lets Start end a movie
 (`src/movie_skip.c`). Off unless chosen (0.9.43 alone had it on).
+
+Skip Death Screen and Auto Chapter Screen (Gameplay; `src/death_screen.c`, #283, #205). At Ryu's death
+sub_002E06E0 runs the Game Over; its menu (the object at 0x8DB138, state at 0x8DB146) shows "Continue?" once its
+own 100 frames and the Game Over's count (0x424050, up to 180, then -1) are over, 6 s after the death, and a choice
+waits 90 frames more. Skip Death Screen moves the count to 59 (the game's next step makes it 60, its sounds' step,
+kept) and on to its end, cuts the menu's waits to a frame and answers "Continue?" Yes as it is shown (as NG2's
+option; Yes is the menu's first choice): "Continue?" 0.3 s after the death and the load at once. The stage then
+loads behind a lore card (0x8DB160: a 200-frame fade-in, then A once loaded, 0x8DB248 set) and shows the chapter
+card (0x8DB028, put up and waited on by sub_002DF930, 0x8DAF24 set); both wait for A, X or Start. With Skip Death
+Screen the lore card and the chapter card after the Yes go on by themselves; with Auto Chapter Screen every lore card does, and the
+chapter card once its fade-in is over (3.3 s, or the load's end). They are pressed on with A among the player's
+new presses (0xD219A8) just after the game makes them (sub_0030DE40, the rumble step after sub_0030DA60, taken).
+A Talisman of Rebirth brings Ryu back before the Game Over and is left alone. Off unless chosen.
 
 Responsive Menus (Gameplay; `src/responsive.c`, #116), presses the game ignores for a while taken at once. The
 title reads no button until its frame count (0x45A7F4, while 0x45A7F8 is 1) passes 0x43B688 + 0x43B694 (40
@@ -331,8 +363,9 @@ of its width and nearly half its height, across its middle -- an area's name is 
 running; over after 8 without) is kept whole in
 the middle, as a menu: what is inside the panel's box goes with it, the HUD around it stays where it is. At 4:3 the game is in its 4:3 mode and everything is its 4:3 picture.
 Display > "Menus and Screens" Corrected (setting 53, `menu_aspect`, #301) draws those 2D screens -- the menus,
-the pause menu, chapter cards, clear screens -- at 4:3 instead of 16:9, the shape they have in the game's 4:3
-mode: the same box (`ngb_menu_box`, src/pc_menu.c) narrows their draws, places the filled bars and maps the
+the pause menu, chapter cards, clear screens, item screens, Game Over -- at 3:2 instead of 16:9: the art's own
+shape, drawn in the 720x480 screen's square pixels (round icons are round there; a 4:3 TV narrowed them by 11%), as
+HUD Aspect Corrected keeps the HUD's. The title screen is left 16:9 (its art is the game's 16:9 picture). The same box (`ngb_menu_box`, src/pc_menu.c) narrows their draws, places the filled bars and maps the
 mouse. A menu over the paused game (the save statue's) is narrowed with the paused game left around it.
 Display > "HUD Aspect" Corrected (setting 42, `NGB_HUD_FIXED=1` too) keeps that same widescreen mode and
 only narrows the HUD's elements -- each about its side or corner, as "HUD Style" Compact makes them smaller
@@ -442,7 +475,18 @@ as it is, so no binding can lock them up. Play's key prompts follow the bindings
 `NGB_CONTROLS_IN_OPTIONS=1` puts the panel over the game's Button Settings too.
 
 In the menus Esc is B (back), Q and E are L and R (the pause menu's tabs) and the mouse points;
-in play the mouse is captured and its motion is the right stick. The pointer is shown only in the
+in play the mouse is captured and its motion is the right stick. Aiming a bow (or the spear gun) the game's
+first-person routine (`0x0004F800`) turns the view by the left stick, not the right one, so the mouse did
+nothing there; Mouse Aims the Bow (Controls, setting 56, `mouse_bow_aim`, on by default, #218) adds the mouse's
+counts since the last tick straight to the view's pitch and yaw (`+0x20`, `+0x24` of its block, 0x10000 a turn)
+before the routine's own pitch limits, at 0.05 degrees a count times Camera Sensitivity and the game's zoom
+factor (src/camera.c). Right Stick Aims the Bow (Controls, setting 59, `right_stick_bow_aim`, off by default, #140)
+has the same routine read the right stick beside the left one, whichever is pushed further on each axis; it
+comes with Invert First-Person X and Camera Sensitivity already applied, as when looking around (not on the
+keyboard and mouse, whose right stick is the mouse). The game goes to that aim only when the left stick is pushed
+with the bow drawn, so with the option on the bindings hand the right stick's push on as the left one's
+(`bow_aim_entry`, src/bindings.c) while Projectile Weapon has been held alone for 0.2 s with a bow equipped, the
+left stick idle and the aim not up yet. The pointer is shown only in the
 menus while the keyboard and mouse are in use. While the keyboard is in use the
 game's button prompts are keys and mouse buttons instead -- keycaps made at run time from the game's own
 button art and menu font (`src/game_prompts.c`: the L / R plate wiped, the key's legend in the game's letters;
@@ -580,6 +624,14 @@ second one, 2x one between frames; under 120 Hz none. The frame's own picture is
 shown in turn by a pacer thread (present_sdl.c), which costs up to a frame less one picture's share of
 latency. `NGB_INTERP_LOG=1` logs the pairing, `NGB_INTERP_T=1.0` draws each replay as the frame was (a test:
 the two pictures must be the same).
+
+Display > Keep 60 FPS (setting 58, `keep_60fps` in settings.ini, off by default; `src/keep_60fps.c`, #193). The
+game's logic runs in ticks of 1/60 s, sub_0030C9D0 running MEM32(0xD21E70) of them a frame. A few scenes ask for
+two a frame with a presentation interval of two (0x97767C = 5), the game's own 30 FPS at full speed: an object's
+state on map 0x10 (sub_0005C640, by #193 the engines Ryu hits in Chapter 3), parts of some in-game cutscenes and two
+camera moves. With the option on a frame runs one tick and the interval stays one, every tick shown; the game's
+requests are left alone, so turning it off goes back to the half rate. Ryu's death before Game Over is slow
+motion (each frame held two vblanks by sub_00312D90), not a half rate, and stays as it is.
 
 ## The renderer
 

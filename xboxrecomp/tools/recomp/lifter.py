@@ -905,6 +905,16 @@ def _make_condition(jcc, flag_setter, flag_ops):
             return f"({slhs} < 0)", desc
         if jcc == "jns":
             return f"({slhs} >= 0)", desc
+        # The signed orderings from SF and OF (OF kept in _fb by the lift): jl is SF != OF, jle that or ZF.
+        # (They lifted to the never-taken fallback: a 64-bit `sub; sbb; js; jg` clamp's jg, 0x34C3BA in NGB.)
+        if jcc in ("jl", "jnge"):
+            return f"(({slhs} < 0) != (_fb != 0))", desc
+        if jcc in ("jge", "jnl"):
+            return f"(({slhs} < 0) == (_fb != 0))", desc
+        if jcc in ("jle", "jng"):
+            return f"(({lhs} == 0) || (({slhs} < 0) != (_fb != 0)))", desc
+        if jcc in ("jg", "jnle"):
+            return f"(({lhs} != 0) && (({slhs} < 0) == (_fb != 0)))", desc
         return None
 
     # ── and/or/xor: result-based, CF=0, OF=0 ──
@@ -2075,12 +2085,15 @@ class Lifter:
             if self.needs_af:
                 out.append(f"_af = (int)(((({dst}) ^ ({src}) ^ ({expr})) >> 4) & 1);")
         if self.needs_cf:
-            # CF must be computed from the pre-write operands.
+            # CF must be computed from the pre-write operands -- the source at the operand's width: an 8/16-bit form
+            # with a sign-extended imm8 (66 83 /x FF) comes with a 32-bit 0xFFFFFFFF, and `add ax, -1` with ax 5
+            # gave CF 0, `sub ax, -1` CF 1 for every ax
+            w = _operand_width(ops[0]) or 4
+            csrc = src if w >= 4 else f"((uint32_t)({src}) & {self._SNAP_MASK[w]})"
             if m == "add":
-                w = _operand_width(ops[0]) or 4
-                out.append(f"_cf = (int)((((uint64_t)({dst}) + (uint64_t)({src})) >> {w * 8}) & 1);")
+                out.append(f"_cf = (int)((((uint64_t)({dst}) + (uint64_t)({csrc})) >> {w * 8}) & 1);")
             elif m == "sub":
-                out.append(f"_cf = (int)((uint32_t)({dst}) < (uint32_t)({src}));")
+                out.append(f"_cf = (int)((uint32_t)({dst}) < (uint32_t)({csrc}));")
             else:
                 out.append("_cf = 0; /* logical op clears CF */")
         out.append(_fmt_operand_write(ops[0], expr))
@@ -2114,7 +2127,7 @@ class Lifter:
         if preserve_carry or self.needs_cf:
             # neg sets CF iff the operand was non-zero (neg/sbb sign-extract).
             out.append(f"_cf = (int)(({val}) != 0);")
-        out.append(_fmt_operand_write(ops[0], f"(uint32_t)(-(int32_t){val})"))
+        out.append(_fmt_operand_write(ops[0], f"(uint32_t)(0u - (uint32_t)({val}))"))   # (unsigned: -INT_MIN is undefined)
         out.append(self._result_snapshot(ops, "neg"))
         return out
 
@@ -2136,6 +2149,8 @@ class Lifter:
                     + " _fb = 0; /* sbb self (CF extend), OF clear */",
                     self._result_snapshot(ops, "sbb")]
         w = (_operand_width(ops[0]) or 4) * 8
+        if w < 32:   # (the source at the operand's width: a sign-extended imm8 is 0xFFFFFFFF, see _lift_alu_binop)
+            src = f"((uint32_t)({src}) & 0x{(1 << w) - 1:X}u)"
         af = (" _af = (int)(((%s ^ %s ^ (uint32_t)_t) >> 4) & 1);" % (dst, src)) if self.needs_af else ""
         # OF into _fb (the snapshot's free half here), for seto/jo.
         of = " _fb = (uint32_t)(((((uint32_t)(%s) ^ (uint32_t)(%s)) & ((uint32_t)(%s) ^ (uint32_t)_t)) >> %d) & 1);" % (dst, src, dst, w - 1)
@@ -2151,6 +2166,8 @@ class Lifter:
         dst = _fmt_operand_read(ops[0])
         src = _fmt_operand_read(ops[1])
         w = (_operand_width(ops[0]) or 4) * 8
+        if w < 32:   # (the source at the operand's width, as sbb's)
+            src = f"((uint32_t)({src}) & 0x{(1 << w) - 1:X}u)"
         af = (" _af = (int)(((%s ^ %s ^ (uint32_t)_t) >> 4) & 1);" % (dst, src)) if self.needs_af else ""
         of = " _fb = (uint32_t)(((~((uint32_t)(%s) ^ (uint32_t)(%s)) & ((uint32_t)(%s) ^ (uint32_t)_t)) >> %d) & 1);" % (dst, src, dst, w - 1)
         return ["{ uint64_t _t = (uint64_t)(%s) + (uint64_t)(%s) + (uint64_t)_cf;"
@@ -2306,13 +2323,24 @@ class Lifter:
             return [f"/* shift: bad operands */"]
         dst = _fmt_operand_read(ops[0])
         cnt = _fmt_operand_read(ops[1])
+        # A count from a register is masked to five bits, as x86 does: C leaves a shift of 32 or more undefined
+        # (and the compiler may assume it never happens). sar already does this; an immediate needs nothing.
+        if ops[1].type != "imm":
+            cnt = f"(({cnt}) & 31u)"
         out = []
+        w = (_operand_width(ops[0]) or 4) * 8
         if self.needs_cf:
-            w = (_operand_width(ops[0]) or 4) * 8
-            # CF is the last bit shifted out; a zero count leaves CF alone.
-            bit = f"({cnt}) - 1" if c_op == ">>" else f"{w} - ({cnt})"
-            out.append(f"if ({cnt}) _cf = (int)((({dst}) >> ({bit})) & 1);")
-        out.append(_fmt_operand_write(ops[0], f"{dst} {c_op} {cnt}"))
+            # CF is the last bit shifted out; a zero count leaves CF alone. shl of an 8/16-bit operand by its width
+            # or more shifted by a negative amount (C: undefined): bit w of the 64-bit shift is the same bit, 0 past it
+            if c_op == "<<" and w < 32:
+                out.append(f"if ({cnt}) _cf = (int)((((uint64_t)({dst}) << ({cnt})) >> {w}) & 1);")
+            else:
+                bit = f"({cnt}) - 1" if c_op == ">>" else f"{w} - ({cnt})"
+                out.append(f"if ({cnt}) _cf = (int)((({dst}) >> ({bit})) & 1);")
+        if c_op == "<<" and w < 32:   # (8/16 bits promote to int: a high bit shifted far overflowed it)
+            out.append(_fmt_operand_write(ops[0], f"(uint32_t)({dst}) << {cnt}"))
+        else:
+            out.append(_fmt_operand_write(ops[0], f"{dst} {c_op} {cnt}"))
         out.append(self._result_snapshot(ops, "shift"))
         return out
 

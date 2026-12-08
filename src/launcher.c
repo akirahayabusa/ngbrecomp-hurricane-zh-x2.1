@@ -158,6 +158,7 @@ void ngb_settings_defaults(NgbSettings *s)
     s->show_hud = 1;
     s->smooth_glow = 2;   /* Bloom On (#270): the game's bloom, steady at any render scale */
     s->talisman = 1;
+    s->mouse_bow_aim = 1;   /* (the mouse did nothing while aiming: on, it only adds the aim to it, #218) */
     s->quick_menu_scale = 0;    /* the quick menu off unless chosen (Gameplay) */
     s->touch_opacity = 100;     /* (the touch controls as 1.0.2 drew them) */
     s->touch_layout = 1;        /* Classic (#285) */
@@ -244,12 +245,24 @@ void ngb_settings_load(NgbSettings *s)
             s->fov = (atoi(val) + 2) / 5 * 5;   /* (the menus step in fives) */
             if (s->fov != 0 && (s->fov < 55 || s->fov > 100))
                 s->fov = 0;
+        } else if (!strcmp(key, "gpu_driver")) {   /* (0.9's numbers, Auto, System, Turnip: ignored, #151) */
+            s->gpu_driver = !SDL_strncasecmp(val, "turnip", 6);
+        } else if (!strcmp(key, "keep_60fps")) {
+            s->keep_60fps = atoi(val) != 0;
         } else if (!strcmp(key, "menu_aspect")) {
             s->menu_aspect = atoi(val) != 0;
         } else if (!strcmp(key, "boss_names")) {
             s->boss_names = atoi(val) < 0 || atoi(val) > 2 ? 0 : atoi(val);
+        } else if (!strcmp(key, "mouse_bow_aim")) {
+            s->mouse_bow_aim = atoi(val) != 0;
+        } else if (!strcmp(key, "right_stick_bow_aim")) {
+            s->right_stick_bow_aim = atoi(val) != 0;
         } else if (!strcmp(key, "shuriken_icon")) {
             s->shuriken_icon = atoi(val) != 0;
+        } else if (!strcmp(key, "skip_death_screen")) {
+            s->skip_death_screen = atoi(val) != 0;
+        } else if (!strcmp(key, "auto_chapter_screen")) {
+            s->auto_chapter_screen = atoi(val) != 0;
         } else if (!strcmp(key, "hud_aspect")) {
             s->hud_aspect = atoi(val) != 0;
         } else if (!strcmp(key, "cheats_unlocked")) {
@@ -356,12 +369,20 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "talisman_of_rebirth = %d\n", s->talisman);
     fprintf(f, "bow_crosshair = %d\n", s->bow_crosshair);
     fprintf(f, "shuriken_icon = %d\n", s->shuriken_icon);
+    fprintf(f, "skip_death_screen = %d\n", s->skip_death_screen);
+    fprintf(f, "auto_chapter_screen = %d\n", s->auto_chapter_screen);
+    fprintf(f, "mouse_bow_aim = %d\n", s->mouse_bow_aim);
+    fprintf(f, "right_stick_bow_aim = %d\n", s->right_stick_bow_aim);
     fprintf(f, "fov = %d\n", s->fov);
     fprintf(f, "boss_names = %d\n", s->boss_names);
     fprintf(f, "menu_aspect = %d\n", s->menu_aspect);
+    fprintf(f, "keep_60fps = %d\n", s->keep_60fps);
     fprintf(f, "touch_layout = %d\n", s->touch_layout);
     fprintf(f, "touch_opacity = %d\n", ngb_touch_opacity_value(s->touch_opacity));
     fprintf(f, "touch_autohide = %d\n", s->touch_autohide);
+#ifdef __ANDROID__
+    fprintf(f, "gpu_driver = %s\n", s->gpu_driver ? "turnip" : "phone");
+#endif
     fprintf(f, "text_language = %s\n", s->text_language == 2 ? "japanese" : s->text_language == 1 ? "english" : "auto");
     fprintf(f, "frame_interpolation = %d\n", s->frame_interp);
     fprintf(f, "audio_output = %d\n", s->audio_output);

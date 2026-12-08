@@ -116,6 +116,8 @@ Driving and watching a headless run:
   Rebirth's revival), the game's own check kept right; poking the health directly sends the game back to the title.
 - `NGB_CHEATS=1000` (infinite health) keeps a scripted walk alive; `NGB_D3D_SHADERDUMP=<dir>` writes every
   shader made (file names match a trace's `shaders` field).
+- Android: `NGB_TEST_GPU_BOTH=1` in `env.txt` shows Graphics > GPU Driver on an Adreno whose own driver lacks the
+  renderer's features (where only Turnip works), to test the row and its start marker (`src/android_gpu.c`).
 - `NGB_MODE_LOG=2` (2D-screen decisions per frame), `NGB_HUD_GROUP_TRACE=1` (HUD placement),
   `NGB_MOUSE_LOG=1`, `NGB_MOVIE_LOG=1`.
 - `kill -USR1 <pid>`: the guest thread's backtrace and registers (not gdb: it swallows the
@@ -130,5 +132,7 @@ Driving and watching a headless run:
 - A behaviour change gets checked in a headless run — measured (positions, timings, logs), not
   assumed — at the aspect ratios it touches (4:3, 16:9, 16:10, 21:9, 32:9).
 - Commits are small and describe the change; no build output, captures or game data in them.
+- Commits and pull requests credit only the people who made them: no AI or LLM tool as a co-author
+  (no `Co-Authored-By:` trailer naming one) and no "Generated with ..." line in PR descriptions.
 - Shell scripts that loop over word lists should run under bash (`zsh` does not split `$var`), and
   a `pgrep -f` pattern matches its own command line.

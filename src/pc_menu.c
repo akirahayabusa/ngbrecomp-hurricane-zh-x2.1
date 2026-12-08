@@ -72,6 +72,10 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_PCDEF, ROW_LOCK,                     /* our pages' Default Settings, Cheats' Lock Cheats: actions */
        ROW_FOV, ROW_BOSSNAMES,                  /* Display's Field of View, Boss Names (settings 51, 52) */
        ROW_MENUASPECT,                          /* Display's Menus and Screens (setting 53, #301) */
+       ROW_SKIPDEATH, ROW_AUTOCHAPTER,          /* Gameplay's Skip Death Screen, Auto Chapter Screen (settings 54, 55) */
+       ROW_AUTOGUARD,                           /* Cheats' Auto Guard (setting 57, #142) */
+       ROW_KEEP60,                              /* Display's Keep 60 FPS (setting 58, #193) */
+       ROW_GPUDRV,                              /* Graphics' GPU Driver (Android, setting 35: src/android_gpu.c) */
        ROW_KINDS   /* (the tables indexed by a row kind have one entry each: checked where they are) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
@@ -86,20 +90,25 @@ static const uint8_t s_rows_ws[] = { ROW_SCREEN, ROW_MOVIE, ROW_DEFAULT, ROW_EXI
 static const uint8_t s_rows_std[] = { ROW_SCREEN, ROW_EXIT };
 /* (no Exit rows on our pages: B leaves them, and the longer pages ran into the information line) */
 /* (each page ends in Default Settings and Exit, as the game's own: they scroll) */
+#ifdef __ANDROID__   /* (GPU Driver taken out where not offered: pc_menu_init) */
+static uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
+                                ROW_RTHREAD, ROW_GPUDRV, ROW_PCDEF, ROW_EXIT };
+#else
 static const uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
                                       ROW_RTHREAD, ROW_PCDEF, ROW_EXIT };
-static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_INTERP, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
+#endif
+static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
                                        ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_sound[] = { ROW_MUSICVOL, ROW_SEVOL, ROW_VOICEVOL, ROW_POSAUDIO, ROW_AUDIOOUT, ROW_PCDEF,
                                         ROW_EXIT };
 static const uint8_t s_rows_game[] = { ROW_QUICKSCALE, ROW_QUICKFREEZE, ROW_ESSCHARGE, ROW_CUTSKIP, ROW_RESPONSIVE,
-                                      ROW_SHURIKEN, ROW_PCDEF, ROW_EXIT };   /* (x2.1: no Intercept, Bow Crosshair, Talisman rows -- its own) */
+                                      ROW_SHURIKEN, ROW_SKIPDEATH, ROW_AUTOCHAPTER, ROW_PCDEF, ROW_EXIT };   /* (x2.1: no Intercept, Bow Crosshair, Talisman rows -- its own) */
 /* (the unlocks on Cheats' own page, which scrolls: no page of their own) */
 static const uint8_t s_rows_cheat[] = { ROW_HEALTH, ROW_NINPO, ROW_ESSENCE, ROW_SCARABS, ROW_INFITEMS, ROW_INFAMMO,
-                                        ROW_ONEHIT, ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES,
+                                        ROW_ONEHIT, ROW_AUTOGUARD, ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES,
                                         ROW_ALLWEAP, ROW_ALLARM, ROW_ALLSCROLL, ROW_LOCK, ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_ctrl[] = { ROW_BACK };   /* (under the Controls panel, src/pause_tab.c: a page has a row) */
-static const struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
+static struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_gfx, (int)sizeof s_rows_gfx },
     { s_rows_disp, (int)sizeof s_rows_disp },
     { s_rows_sound, (int)sizeof s_rows_sound },
@@ -159,6 +168,17 @@ void ngb_cheats_lock(void);   /* src/ingame_menu.c */
 #define D_BOSS     0x2022E
 #define T_MENUASPECT 0x20232          /* Menus and Screens (#301), its description */
 #define D_MENUASPECT 0x20233
+#define T_SKIPDEATH 0x20254           /* Skip Death Screen (src/death_screen.c, #283), its description */
+#define D_SKIPDEATH 0x20255
+#define T_AUTOCHAPTER 0x20256         /* Auto Chapter Screen (src/death_screen.c, #205), its description */
+#define D_AUTOCHAPTER 0x20257
+#define T_AUTOGUARD 0x20372           /* Auto Guard (a cheat, src/auto_guard.c, #142): 0x20300 + 2 * its setting */
+#define D_AUTOGUARD 0x20373
+#define T_KEEP60   0x20258            /* Keep 60 FPS (src/keep_60fps.c, #193), its description */
+#define D_KEEP60   0x20259
+#define T_GPUDRV   0x20346            /* GPU Driver (Android, src/android_gpu.c): 0x20300 + 2 * its setting */
+#define D_GPUDRV   0x20347
+#define T_GPUDRV0  0x2025A            /* + 0..1: Phone, Turnip */
 #define T_BOSS0    0x2022F            /* + 0..2 */
 #define D_MUSICVOL 0x2021A            /* + 0..2 */
 #define T_AUDIOOUT 0x201CF            /* Audio Output: Auto, Stereo, 5.1 (src/audio) */
@@ -276,6 +296,10 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_CROSSHAIR, "On: a dot in the middle of the screen while aiming a bow in first person." },
     { T_SHURIKEN, "Shuriken Icon" },
     { D_SHURIKEN, "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped." },
+    { T_SKIPDEATH, "Skip Death Screen" },
+    { D_SKIPDEATH, "After dying, Continue is chosen at once and the stage starts again, as NG2's option." },
+    { T_AUTOCHAPTER, "Auto Chapter Screen" },
+    { D_AUTOCHAPTER, "The chapter card and the text after loading go on by themselves, without a button." },
     { T_MUSICVOL, "Music Volume" },
     { T_MUSICVOL + 1, "Sound Effects Volume" },
     { T_MUSICVOL + 2, "Voice Volume" },
@@ -292,8 +316,13 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_BOSS, "Boss Names" },
     { D_BOSS, "The boss's name by its health bar in a boss fight: over its middle or at its left." },
     { T_MENUASPECT, "Menus and Screens" },
-    { D_MENUASPECT, "Corrected: the menus, chapter cards and other full screens at 4:3 on a wide screen, the sides filled." },
+    { D_MENUASPECT, "Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled." },
     { T_BOSS0, "Off" }, { T_BOSS0 + 1, "Centered" }, { T_BOSS0 + 2, "Left" },
+    { T_KEEP60, "Keep 60 FPS" },
+    { T_GPUDRV, "GPU Driver" },
+    { D_GPUDRV, "Phone: the phone's own Vulkan driver. Turnip: Mesa's, built into the app. Needs a restart of the game." },
+    { T_GPUDRV0, "Phone" }, { T_GPUDRV0 + 1, "Turnip" },
+    { D_KEEP60, "On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same." },
     { T_INTERP, "Frame Interpolation" },
     { D_INTERP, "Experimental. Pictures between the game's frames, on a 120 Hz or faster display." },
     { T_INTERP0 + 0, "Off" }, { T_INTERP0 + 1, "Full Rate" }, { T_INTERP0 + 2, "Half Rate" }, { T_INTERP0 + 3, "2x" },
@@ -348,6 +377,8 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_ALLSCROLL, "The Izuna Drop, Counter Attack and Guillotine Throw scrolls. Turned off, they are taken back." },
     { T_ONEHIT, "One Hit Kill" },
     { D_ONEHIT, "Any hit that hurts an enemy or a boss kills it. For this session only." },
+    { T_AUTOGUARD, "Auto Guard" },
+    { D_AUTOGUARD, "Ryu blocks every hit he could block, as if Block were pressed. For this session only." },
     { D_RESPONSIVE, "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once." },
     { T_ANISO0 + 0, "Off" }, { T_ANISO0 + 1, "2x" }, { T_ANISO0 + 2, "4x" },
     { T_ANISO0 + 3, "8x" }, { T_ANISO0 + 4, "16x" },
@@ -480,7 +511,8 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_ALLWEAP, T_ESSCHARGE, T_CUTSKIP, T_RESPONSIVE, T_ALLARM,
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
-                                   0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT };
+                                   0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT,
+                                   T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV };
     _Static_assert(sizeof id / sizeof id[0] == ROW_KINDS, "a label for each row kind");
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
@@ -554,6 +586,18 @@ static void pc_menu_init(void)
         MEM32(pages + 0xC) = rows;
         MEM8(pages + 2) = N_OURS - 1;                      /* the last row */
     }
+#ifdef __ANDROID__
+    {   /* GPU Driver only where both drivers work (src/android_gpu.c: decided now if the GPU has not yet) */
+        extern int ngb_gpu_choice_offered(void);
+        if (!ngb_gpu_choice_offered()) {
+            int n = 0;
+            for (int i = 0; i < s_ours[0].n; i++)
+                if (s_rows_gfx[i] != ROW_GPUDRV)
+                    s_rows_gfx[n++] = s_rows_gfx[i];
+            s_ours[0].n = n;
+        }
+    }
+#endif
     for (int i = 0; i < N_OURS; i++) {
         uint32_t pg = pages + 0x18 * (10 + i);
         memcpy((void *)XBOX_PTR(pg), (void *)XBOX_PTR(0x429D90), 0x18);
@@ -897,9 +941,10 @@ void ngb_recomp_menu_tick(void)
  * or ours. */
 static const uint8_t *page_rows(int *n)
 {
-    if (is_ours(page_now())) {
-        *n = s_ours[page_now() - PAGE_GFX].n;
-        return s_ours[page_now() - PAGE_GFX].kinds;
+    const int page = page_now();   /* (read once: the mouse asks from the render thread, the page may change) */
+    if (is_ours(page)) {
+        *n = s_ours[page - PAGE_GFX].n;
+        return s_ours[page - PAGE_GFX].kinds;
     }
     if (MEM8(0xD21748) & 1)   { *n = N_WS; return s_rows_ws; }
     *n = N_STD;
@@ -928,9 +973,12 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_HUDSTYLE: return ngb_pc_setting(41) ? T_COMPACT : T_ORIGINAL;
     case ROW_HUDASPECT: return ngb_pc_setting(42) ? T_CORRECTED : T_STRETCHED;
     case ROW_MENUASPECT: return ngb_pc_setting(53) ? T_CORRECTED : T_STRETCHED;
+    case ROW_KEEP60: return ngb_pc_setting(58) ? T_ON : T_OFF;
     case ROW_TALISMAN: return ngb_pc_setting(43) ? T_ON : T_OFF;
     case ROW_CROSSHAIR: return ngb_pc_setting(44) ? T_ON : T_OFF;
     case ROW_SHURIKEN: return ngb_pc_setting(47) ? T_ON : T_OFF;
+    case ROW_SKIPDEATH: return ngb_pc_setting(54) ? T_ON : T_OFF;
+    case ROW_AUTOCHAPTER: return ngb_pc_setting(55) ? T_ON : T_OFF;
     case ROW_INTERP: return T_INTERP0 + (uint32_t)ngb_pc_setting(45);
     case ROW_FOV: return T_FOV0 + (uint32_t)(ngb_pc_setting(51) ? (ngb_pc_setting(51) - 50) / 5 : 0);
     case ROW_BOSSNAMES: return T_BOSS0 + (uint32_t)ngb_pc_setting(52);
@@ -972,6 +1020,7 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_GLOW:    return T_GLOW0 + (uint32_t)ngb_pc_setting(18);
     case ROW_LOADDETAIL: return ngb_pc_setting(29) ? T_ON : T_OFF;
     case ROW_RTHREAD: return ngb_pc_setting(30) ? T_ON : T_OFF;
+    case ROW_GPUDRV:  return T_GPUDRV0 + (ngb_pc_setting(35) == 1);
     case ROW_INFITEMS: return ngb_pc_setting(21) ? T_ON : T_OFF;
     case ROW_INFAMMO: return ngb_pc_setting(22) ? T_ON : T_OFF;
     case ROW_ALLWEAP: return T_ALLWEAP0 + (uint32_t)ngb_pc_setting(32);
@@ -981,6 +1030,7 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_ALLARM: return ngb_pc_setting(37) ? T_ON : T_OFF;
     case ROW_ALLSCROLL: return ngb_pc_setting(38) ? T_ON : T_OFF;
     case ROW_ONEHIT: return ngb_pc_setting(39) ? T_ON : T_OFF;
+    case ROW_AUTOGUARD: return ngb_pc_setting(57) ? T_ON : T_OFF;
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES:  return ngb_pc_setting(26 + kind_unlock(row_kind(row))) ? T_YES : T_NO;
@@ -990,6 +1040,18 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
 
 /* Left/right on a PC row (delta from the menu engine); false for the
  * page's own rows. */
+static int pc_value_change(int row, int delta);
+
+/* For the mouse (src/ingame_menu.c): the cursor on a RECOMP SETTINGS row with a value (changed with Left/Right), not an
+ * action */
+int ngb_pc_value_row_now(void)
+{
+    if (!s_recomp || !is_ours(page_now()))
+        return 0;
+    pc_menu_init();
+    return pc_value_change(MEM8(MENU_STATE + 1), 0);
+}
+
 static int pc_value_change(int row, int delta)
 {
     int kind = row_kind(row);
@@ -1005,9 +1067,12 @@ static int pc_value_change(int row, int delta)
     case ROW_HUDSTYLE: ngb_pc_set_setting(41, !ngb_pc_setting(41)); break;
     case ROW_HUDASPECT: ngb_pc_set_setting(42, !ngb_pc_setting(42)); break;
     case ROW_MENUASPECT: ngb_pc_set_setting(53, !ngb_pc_setting(53)); break;
+    case ROW_KEEP60: ngb_pc_set_setting(58, !ngb_pc_setting(58)); break;
     case ROW_TALISMAN: ngb_pc_set_setting(43, !ngb_pc_setting(43)); break;
     case ROW_CROSSHAIR: ngb_pc_set_setting(44, !ngb_pc_setting(44)); break;
     case ROW_SHURIKEN: ngb_pc_set_setting(47, !ngb_pc_setting(47)); break;
+    case ROW_SKIPDEATH: ngb_pc_set_setting(54, !ngb_pc_setting(54)); break;
+    case ROW_AUTOCHAPTER: ngb_pc_set_setting(55, !ngb_pc_setting(55)); break;
     case ROW_FOV: {                                    /* 50 (the game's: 0), 55 ... 100 */
         int d = (ngb_pc_setting(51) ? ngb_pc_setting(51) : 50) + 5 * step;
         d = d < 50 ? 100 : d > 100 ? 50 : d;
@@ -1062,6 +1127,7 @@ static int pc_value_change(int row, int delta)
     case ROW_GLOW:    ngb_pc_set_setting(18, ngb_glow_step(ngb_pc_setting(18), step)); break;
     case ROW_LOADDETAIL: ngb_pc_set_setting(29, !ngb_pc_setting(29)); break;
     case ROW_RTHREAD: ngb_pc_set_setting(30, !ngb_pc_setting(30)); break;
+    case ROW_GPUDRV:  ngb_pc_set_setting(35, ngb_pc_setting(35) != 1); break;   /* (at the next start) */
     case ROW_INFITEMS: ngb_pc_set_setting(21, !ngb_pc_setting(21)); break;
     case ROW_INFAMMO: ngb_pc_set_setting(22, !ngb_pc_setting(22)); break;
     case ROW_ALLWEAP: ngb_pc_set_setting(32, (ngb_pc_setting(32) + (step > 0 ? 1 : 2)) % 3); break;
@@ -1071,6 +1137,7 @@ static int pc_value_change(int row, int delta)
     case ROW_ALLARM: ngb_pc_set_setting(37, !ngb_pc_setting(37)); break;
     case ROW_ALLSCROLL: ngb_pc_set_setting(38, !ngb_pc_setting(38)); break;
     case ROW_ONEHIT: ngb_pc_set_setting(39, !ngb_pc_setting(39)); break;
+    case ROW_AUTOGUARD: ngb_pc_set_setting(57, !ngb_pc_setting(57)); break;
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES: {
@@ -1633,6 +1700,8 @@ static const uint8_t s_kind_setting[] = {
     [ROW_ALLSCROLL] = 39, [ROW_ONEHIT] = 40, [ROW_HUDSTYLE] = 42, [ROW_HUDASPECT] = 43, [ROW_TALISMAN] = 44,
     [ROW_CROSSHAIR] = 45, [ROW_INTERP] = 46, [ROW_SHURIKEN] = 48, [ROW_MUSICVOL] = 61, [ROW_SEVOL] = 62,
     [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54,
+    [ROW_SKIPDEATH] = 55, [ROW_AUTOCHAPTER] = 56, [ROW_AUTOGUARD] = 58,
+    [ROW_KEEP60] = 59, [ROW_GPUDRV] = 36,
 };
 int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
 void ngb_cheats_lock(void);
@@ -2368,7 +2437,9 @@ void sub_00220870(void)
                                            D_HUDASPECT & 0xFFFF, D_TALISMAN & 0xFFFF, D_CROSSHAIR & 0xFFFF,
                                            D_INTERP & 0xFFFF, D_SHURIKEN & 0xFFFF, D_MUSICVOL & 0xFFFF,
                                            (D_MUSICVOL + 1) & 0xFFFF, (D_MUSICVOL + 2) & 0xFFFF, D_PCDEF & 0xFFFF,
-                                           D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF };
+                                           D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF,
+                                           D_SKIPDEATH & 0xFFFF, D_AUTOCHAPTER & 0xFFFF, D_AUTOGUARD & 0xFFFF,
+                                           D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF };
     _Static_assert(sizeof video_kind / sizeof video_kind[0] == ROW_KINDS, "a help for each row kind");
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
@@ -2453,7 +2524,8 @@ float ngb_hud_shape(void)
 
 /* The full 2D screens' box on a wide screen (the menus, chapter cards: the renderer's ScreenFrame), as shares of the
  * screen's width and height: the game draws them for a 16:9 TV, kept 16:9 (narrowed on a wider screen, shortened on
- * 16:10) -- or with Menus and Screens Corrected (setting 53, #301) 4:3, their shape in the game's 4:3 mode. The
+ * 16:10) -- or with Menus and Screens Corrected (setting 53, #301) 3:2: the art's own shape, drawn in the 720x480
+ * screen's square pixels (a 4:3 TV narrowed it by 11%; its round button icons are round at 3:2), as HUD Aspect's. The
  * renderer fills the rest with the screen's edges (EdgeSample), and the mouse maps through the same box. */
 void ngb_menu_box(float *kx, float *ky)
 {
@@ -2463,7 +2535,7 @@ void ngb_menu_box(float *kx, float *ky)
     extern int ngb_title_recent(void);
     /* (nor a movie: it has its own Movie Display Ratio, 4:3 with bars or across, and was narrowed twice) */
     const int movie = s_movie_ms && now_ms() - s_movie_ms < 200;
-    const float want = ngb_pc_setting(53) && g_xbox_mem_offset && MEM32(0x45A7F8) != 1 && !ngb_title_recent() && !movie ? 4.0f / 3 : 16.0f / 9;
+    const float want = ngb_pc_setting(53) && g_xbox_mem_offset && MEM32(0x45A7F8) != 1 && !ngb_title_recent() && !movie ? 3.0f / 2 : 16.0f / 9;
     if (screen >= want) {
         *kx = want / screen;
         *ky = 1.0f;

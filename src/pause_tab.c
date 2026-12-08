@@ -55,6 +55,7 @@ int ngb_pc_setting(int which);
 int ngb_settings_size_count(int aspect);              /* src/launcher.c */
 void ngb_settings_size_at(int aspect, int i, int *w, int *h);   /* src/launcher.c */
 void ngb_pc_set_setting(int which, int value);
+int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
 
 #define PT_TAB      5             /* the tab's row: before Exit, which is 6 then */
 #define PT_SPRITE   0x7F00        /* our sprite ids: plate, glow, page */
@@ -83,12 +84,15 @@ enum { S_RENDER, S_TEXTURE, S_SHADOW, S_DISPLAY, S_VSYNC, S_FPS, S_WINDOW, S_ASP
        S_MISSIONS, S_ARCADE, S_MOVIES, S_LOADDETAIL, S_RTHREAD,
        S_UNUSED31,                /* upstream's Intercept (#109), left out: x2.1 has its own; kept so the numbers stay ngb_pc_setting's */
        S_ALLWEAP,
-       S_ESSCHARGE, S_CUTSKIP, S_UNUSED35 /* (the GPU driver was) */, S_RESPONSIVE, S_ALLARM, S_ALLSCROLL,
+       S_ESSCHARGE, S_CUTSKIP, S_GPUDRV /* (Android, where both drivers work) */, S_RESPONSIVE, S_ALLARM, S_ALLSCROLL,
        S_ONEHIT, S_UNUSED40 /* (Cheats' Unlocks row was) */,
        S_HUDSTYLE, S_HUDASPECT, S_TALISMAN, S_CROSSHAIR, S_INTERP,   /* (43, 44 unused here: x2.1 has its own talisman
                                                                        switch and bow crosshair, user 2026-11-16) */
        S_UNUSED46 /* (taken, with no row: cheats_unlocked, src/ingame_menu.c) */, S_SHURIKEN,
        S_FOV = 51, S_BOSSNAMES, S_MENUASPECT,   /* Display's Field of View, Boss Names, Menus and Screens (#301) */
+       S_SKIPDEATH, S_AUTOCHAPTER,          /* Gameplay's Skip Death Screen, Auto Chapter Screen (src/death_screen.c) */
+       S_AUTOGUARD = 57,                    /* Cheats' Auto Guard (src/auto_guard.c, #142) */
+       S_KEEP60 = 58,                       /* Display's Keep 60 FPS (src/keep_60fps.c, #193) */
        S_MUSICVOL = 60, S_SEVOL, S_VOICEVOL,   /* the game's own volumes (ngb_volume; 48-50 are the touch controls') */
        S_DEFAULTS, S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
        S_COUNT };
@@ -107,11 +111,14 @@ static const char *const s_label[S_COUNT] = {
     "Golden Scarabs", "All Costumes", "Extra Costume", "Bloom", "Quick Menu Pause",
     "Quick Menu", "Infinite Items", "Infinite Projectiles", "Positional Audio", "HUD",
     "Audio Output", "Missions", "Arcade Ninja Gaiden", "Movie Theater", "Lower Detail Under Load",
-    "Multithreaded Renderer", "", "All Weapons", "Essence-Only Charging", "Skip Any Cutscene", "",
+    "Multithreaded Renderer", "", "All Weapons", "Essence-Only Charging", "Skip Any Cutscene", "GPU Driver",
     "Responsive Menus", "All Armlets", "All Scrolls",
     "One Hit Kill", "", "HUD Style", "HUD Aspect", "Talisman of Rebirth",
     "Bow Crosshair", "Frame Interpolation", "", "Shuriken Icon",
     [S_FOV] = "Field of View", [S_BOSSNAMES] = "Boss Names", [S_MENUASPECT] = "Menus and Screens",
+    [S_SKIPDEATH] = "Skip Death Screen", [S_AUTOCHAPTER] = "Auto Chapter Screen",
+    [S_AUTOGUARD] = "Auto Guard",
+    [S_KEEP60] = "Keep 60 FPS",
     [S_MUSICVOL] = "Music Volume", [S_SEVOL] = "Sound Effects Volume", [S_VOICEVOL] = "Voice Volume",
     [S_DEFAULTS] = "Default Settings", [S_LOCKCHEATS] = "Lock Cheats",
 };
@@ -151,7 +158,7 @@ static const char *const s_help[S_COUNT] = {
     "Every weapon, at Level 1 or at its highest level, with its ammunition. Turned off, they are taken back.",
     "Holding attack no longer charges an Ultimate Technique: only absorbing essence does.",
     "Start skips any movie or in-game cutscene, watched before or not. Off: as on the Xbox.",
-    "",
+    "Phone: the phone's own Vulkan driver. Turnip: Mesa's, built into the app. Needs a restart of the game.",
     "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once.",
     "Every armlet and band. Turned off, they are taken back.",
     "The Izuna Drop, Counter Attack and Guillotine Throw scrolls. Turned off, they are taken back.",
@@ -166,7 +173,11 @@ static const char *const s_help[S_COUNT] = {
     "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped.",
     [S_FOV] = "How much the camera shows in play, from top to bottom. 50 is the game's own (Original); the cutscenes keep it.",
     [S_BOSSNAMES] = "The boss's name by its health bar in a boss fight: over its middle or at its left.",
-    [S_MENUASPECT] = "Corrected: the menus, chapter cards and other full screens at 4:3 on a wide screen, the sides filled.",
+    [S_MENUASPECT] = "Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled.",
+    [S_SKIPDEATH] = "After dying, Continue is chosen at once and the stage starts again, as NG2's option.",
+    [S_AUTOCHAPTER] = "The chapter card and the text after loading go on by themselves, without a button.",
+    [S_AUTOGUARD] = "Ryu blocks every hit he could block, as if Block were pressed. For this session only.",
+    [S_KEEP60] = "On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same.",
     [S_MUSICVOL] = "Sets the music volume.",       /* (the game's own words, OPTIONS' Audio Settings) */
     [S_SEVOL] = "Sets the sound effects volume.",
     [S_VOICEVOL] = "Sets the voice volume.",
@@ -188,16 +199,20 @@ static const char *cat_name(int c)
     const char *z = ngb_zh_ctx("cat", s_cat_name[c]);
     return z ? z : s_cat_name[c];
 }
-static const signed char s_cat_rows[CATS][CAT_ROWS] = {
+static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out where not offered: ngb_pause_tab_init) */
+#ifdef __ANDROID__
+    { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_GPUDRV, S_DEFAULTS, -1 },
+#else
     { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
-    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
+#endif
+    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
       S_DEFAULTS, -1 },
     { S_MUSICVOL, S_SEVOL, S_VOICEVOL, S_POSAUDIO, S_AUDIOOUT, S_DEFAULTS, -1 },
     /* (x2.1: no Intercept, Bow Crosshair, Talisman of Rebirth -- its own) */
     { S_QUICKSCALE, S_QUICKFREEZE, S_ESSCHARGE, S_CUTSKIP, S_RESPONSIVE, S_SHURIKEN,
-      S_DEFAULTS, -1 },
+      S_SKIPDEATH, S_AUTOCHAPTER, S_DEFAULTS, -1 },
     /* (the unlocks on Cheats' own page, which scrolls: no page of their own) */
-    { S_HEALTH, S_NINPO, S_ESSENCE, S_SCARABS, S_INFITEMS, S_INFAMMO, S_ONEHIT,
+    { S_HEALTH, S_NINPO, S_ESSENCE, S_SCARABS, S_INFITEMS, S_INFAMMO, S_ONEHIT, S_AUTOGUARD,
       S_ALLDIFF, S_ALLCOST, S_MISSIONS, S_ARCADE, S_MOVIES, S_ALLWEAP, S_ALLARM, S_ALLSCROLL, S_DEFAULTS, -1 },   /* (Lock Cheats: RECOMP SETTINGS' only) */
     { -1 },
 };
@@ -210,40 +225,49 @@ static const signed char s_cat_rows[CATS][CAT_ROWS] = {
  * and starts every load in the third-person camera, which these would invert or change again (user 2026-10-17,
  * 2026-10-22). Those four sit before row 0 (CTL_INVX -4), so the toggle tables keep upstream's indexes; shown: D-Pad
  * Camera While Charging (#150, user 2026-11-30), Camera Sensitivity (#67), Start+Back Reset (#195, kept by the user
- * 2026-11-09), Button Prompts (#113), Button Resolution. The order settings-first: user 2026-11-25. */
+ * 2026-11-09), Mouse Aims the Bow (#218) and Right Stick Aims the Bow (#140) after the sensitivity, Button Prompts
+ * (#113), Button Resolution. The order settings-first: user 2026-11-25. */
 #define CTL_INVX (-4)             /* (the four camera rows: not shown; row 0 is the fifth toggle, D-Pad Camera) */
 #define CTL_MOUSE 1               /* Camera Sensitivity: a value, Left / Right (#67); 0 is D-Pad Camera While Charging (#150) */
-#define CTL_RESET 2               /* Start+Back Reset (#195): an On/Off row after the camera's */
-#define CTL_PROMPTS 3             /* Button Prompts: Auto, Xbox, PlayStation, Nintendo, PC (#113, #170) */
-#define CTL_RES 4                 /* Button Resolution: Original, High (src/bindings.c) */
-#define CTL_BIND0 5               /* the first action's row */
+#define CTL_BOWAIM 2              /* Mouse Aims the Bow (#218): an On/Off row, settings.ini's (src/camera.c) */
+#define CTL_STICKAIM 3            /* Right Stick Aims the Bow (#140): an On/Off row, settings.ini's (src/camera.c) */
+#define CTL_RESET 4               /* Start+Back Reset (#195): an On/Off row after the camera's */
+#define CTL_PROMPTS 5             /* Button Prompts: Auto, Xbox, PlayStation, Nintendo, PC (#113, #170) */
+#define CTL_RES 6                 /* Button Resolution: Original, High (src/bindings.c) */
+#define CTL_BIND0 7               /* the first action's row */
 #define CTL_DEF  (CTL_BIND0 + A_COUNT)
 #define CTL_ROWS (CTL_DEF + 1)
 #define CTL_IS_BIND(r) ((r) >= CTL_BIND0 && (r) < CTL_DEF)
-#define CTL_TOGGLE(r) (((r) >= CTL_INVX && (r) <= CTL_INVX + 4) || (r) == CTL_RESET)
-#define CTL_TOGGLE_K(r) ((r) == CTL_RESET ? 5 : (r) - CTL_INVX)   /* (its place in the two lists below) */
-static const char *const s_ctl_toggle_name[6] = {
+#define CTL_TOGGLE(r) (((r) >= CTL_INVX && (r) <= CTL_INVX + 4) || (r) == CTL_RESET || (r) == CTL_BOWAIM || (r) == CTL_STICKAIM)
+#define CTL_TOGGLE_K(r) ((r) == CTL_RESET ? 5 : (r) == CTL_BOWAIM ? 6 : (r) == CTL_STICKAIM ? 7 : (r) - CTL_INVX)   /* (its place in the two lists below) */
+static const char *const s_ctl_toggle_name[8] = {
     "Invert Camera X", "Invert Camera Y", "Invert First-Person X", "Start in Third Person",
-    "D-Pad Camera While Charging", "Start+Back Reset",
+    "D-Pad Camera While Charging", "Start+Back Reset", "Mouse Aims the Bow", "Right Stick Aims the Bow",
 };
-static const char *const s_ctl_toggle_help[6] = {
+static const char *const s_ctl_toggle_help[8] = {
     "Turns the third-person camera the other way left and right (play only).",
     "Turns the third-person camera the other way up and down (play only).",
     "Turns the first-person view the other way left and right (play only).",
     "After loading, the right stick turns the camera instead of looking in first person.",
     "While charging an Ultimate Technique the d-pad turns the camera; the left stick still aims the release.",
     "Holding Start and Back (Select) goes back to the title screen. Off: the game ignores it.",
+    "Aiming a bow in first person, the mouse turns the aim directly, at Camera Sensitivity. Off: only the keys aim.",
+    "Aiming a bow in first person, the right stick aims too. Off: only the left stick aims.",
 };
 static int ctl_toggle_get(int r)
 {
     int k = CTL_TOGGLE_K(r);
-    return k == 5 ? ngb_bind_soft_reset() : k == 4 ? ngb_bind_dpad_camera() : k == 3 ? ngb_bind_third_person_start()
+    return k == 7 ? ngb_pc_setting(59) : k == 6 ? ngb_pc_setting(56) : k == 5 ? ngb_bind_soft_reset() : k == 4 ? ngb_bind_dpad_camera() : k == 3 ? ngb_bind_third_person_start()
          : k == 2 ? ngb_bind_invert(1, 0) : ngb_bind_invert(0, k);
 }
 static void ctl_toggle_flip(int r)
 {
     int k = CTL_TOGGLE_K(r);
-    if (k == 5)
+    if (k == 7)
+        ngb_pc_set_setting(59, !ngb_pc_setting(59));
+    else if (k == 6)
+        ngb_pc_set_setting(56, !ngb_pc_setting(56));
+    else if (k == 5)
         ngb_bind_set_soft_reset(!ngb_bind_soft_reset());
     else if (k == 4)
         ngb_bind_set_dpad_camera(!ngb_bind_dpad_camera());
@@ -293,6 +317,7 @@ static void value_text(int row, char *out, size_t n)
     case S_POSAUDIO: snprintf(out, n, "%s", v == 3 ? "Mixed" : v == 2 ? "Clear" : v ? "Console" : "Off"); break;
     case S_AUDIOOUT: snprintf(out, n, "%s", v == 2 ? "5.1" : v ? "Stereo" : "Auto"); break;
     case S_HUDSTYLE: snprintf(out, n, "%s", v ? "Compact" : "Original"); break;
+    case S_GPUDRV: snprintf(out, n, "%s", v == 1 ? "Turnip" : "Phone"); break;
     case S_GLOW: snprintf(out, n, "%s", v == 3 ? "Off" : "On"); break;
     case S_INTERP: snprintf(out, n, "%s", v == 3 ? "2x" : v == 2 ? "Half Rate" : v ? "Full Rate" : "Off"); break;
     case S_HUDASPECT:
@@ -326,6 +351,9 @@ static void change(int row, int step)
     }
     case S_BOSSNAMES:
         ngb_pc_set_setting(S_BOSSNAMES, (v + (step > 0 ? 1 : 2)) % 3);
+        break;
+    case S_GPUDRV:
+        ngb_pc_set_setting(S_GPUDRV, v != 1);
         break;
     case S_RENDER:
         v += step;
@@ -3414,6 +3442,8 @@ static int ctl_keys(int key, int *row, int strip)
 
         } else if (*row == CTL_DEF) {
             ngb_bind_defaults();
+            ngb_pc_set_setting(56, ngb_pc_setting_default(56));   /* (Mouse Aims the Bow: settings.ini's, not the bindings') */
+            ngb_pc_set_setting(59, ngb_pc_setting_default(59));   /* (Right Stick Aims the Bow, the same) */
             ngb_bind_set(0, 0, ngb_bind_get(0, 0));   /* saved */
             play_sound(6);
         } else if (CTL_IS_BIND(*row) && !(s_ctl_col == 2 && ngb_bind_pad_fixed(*row - CTL_BIND0))) {
@@ -3442,7 +3472,6 @@ static void ctl_mouse(int r, int *row)
         s_ctl_col = c;
 }
 
-int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
 void ngb_cheats_lock(void);
 
 /* A page's Default Settings (its settings as at the first start) or Cheats' Lock Cheats */
@@ -3889,6 +3918,8 @@ void ngb_controls_panel_tick(int want)
     }
     int shown = ((s_ov_row + 1) & 0xFF) << 20 | (s_ctl_col & 3) << 18 | (s_ctl_top & 0x3F) << 12;   /* as the tab's */
     shown ^= (int)(pic_gen() & 0x7FF) << 1 ^ ngb_bind_capturing() ^ ngb_pad_set_pad() << 25;
+    /* and the two rows that are settings.ini's, not the bindings' (they flipped with the row still reading as before) */
+    shown ^= (int)((unsigned)(ngb_pc_setting(56) != 0) << 29 | (unsigned)(ngb_pc_setting(59) != 0) << 30);
     if (shown != s_ov_drawn) {
         ov_draw();
         s_ov_drawn = shown;
@@ -4683,6 +4714,16 @@ static uint32_t s_pages;
 
 void ngb_pause_tab_init(void)
 {
+#ifdef __ANDROID__
+    extern int ngb_gpu_choice_offered(void);   /* src/android_gpu.c: both drivers work here (decided now if not yet) */
+    if (!ngb_gpu_choice_offered()) {
+        signed char *r = s_cat_rows[0];
+        for (int i = 0, j = 0; i < CAT_ROWS; i++)
+            if (r[i] != S_GPUDRV)
+                r[j++] = r[i];
+        r[CAT_ROWS - 1] = -1;
+    }
+#endif
     if (getenv("NGB_NO_SETTINGS_TAB"))  /* the game's six tabs */
         return;
     int n = 0;

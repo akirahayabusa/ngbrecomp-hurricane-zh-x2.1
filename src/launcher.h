@@ -36,11 +36,18 @@ typedef struct NgbSettings {
     int touch_layout;       /* Android: the touch controls' layout, 0 the other one, 1 Classic, the default (src/touch_pad.c, #285) */
     int touch_opacity;      /* Android: the touch controls' opacity, percent, 30..100 (their button, #285) */
     int touch_autohide;     /* Android: 1 the touch controls hidden when untouched 3 s (their button, #285) */
+    int gpu_driver;         /* Android: Graphics > GPU Driver, 0 the phone's own, 1 Turnip; read only where both work
+                             * (src/android_gpu.c), at the next start */
     int fov;                /* Display > Field of View: the vertical one in play, degrees; 0 the game's own 50 (src/pc_menu.c) */
-    int menu_aspect;        /* Display > Menus and Screens: 0 stretched as the game's widescreen mode draws them, 1 at 4:3
+    int menu_aspect;        /* Display > Menus and Screens: 0 stretched as the game's widescreen mode draws them, 1 at 3:2
                              * with the bars filled (#301: ngb_menu_box, src/pc_menu.c) */
+    int keep_60fps;         /* Display > Keep 60 FPS: the scenes the game shows at 30 FPS shown at 60 (src/keep_60fps.c, #193) */
     int boss_names;         /* Display > Boss Names: 0 off, 1 centred over the boss's bar, 2 at its left (src/hud.c) */
+    int right_stick_bow_aim; /* Controls > Right Stick Aims the Bow: the right stick turns a bow's first-person aim too (src/camera.c, #140) */
+    int mouse_bow_aim;      /* Controls > Mouse Aims the Bow: the mouse turns a bow's first-person aim itself (src/camera.c, #218) */
     int shuriken_icon;      /* Gameplay > Shuriken Icon: the HUD's projectile box for the Shuriken and Windmill Shuriken too (src/hud.c, #276) */
+    int skip_death_screen;  /* Gameplay > Skip Death Screen: GAME OVER's waits cut short, the text card after Continue goes on (src/death_screen.c, #283) */
+    int auto_chapter_screen; /* Gameplay > Auto Chapter Screen: the chapter card and the text card after a load go on by themselves (src/death_screen.c, #205) */
     int cheats_unlocked;    /* the Cheats asked for once ("Use cheats?" Yes): until then they stay locked (src/pause_tab.c) */
     int hud_aspect;         /* Display > HUD Aspect: 0 stretched as the game's widescreen mode draws it, 1 its own shape (the renderer narrows only the HUD's elements: src/d3d/vk/backend.cpp, #220 #219) */
     int audio_output;       /* 0 auto (5.1 on a 5.1 or 7.1 device), 1 stereo, 2 5.1 (src/audio/dsound_hle.cpp) */

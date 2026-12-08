@@ -92,6 +92,9 @@ static void external_show(VkImage image, uint32_t width, uint32_t height);
 /* Frame interpolation: the pictures shown (external_show), the longest gap between two in the window (us), and
  * whether any was made between frames (set_external_at): the counter then counts what is shown. */
 static volatile unsigned s_shown;
+static volatile int64_t s_shown_us[8];   /* when each of the last 8 was shown, by s_shown & 7: written before the
+                                          * count moves (external_show, under s_show_mu), for the FPS counter */
+static volatile unsigned s_presents;   /* pictures the swapchain took (nv2a_present_count) */
 static volatile int64_t s_shown_gap_us;
 static volatile int s_interp_seen;
 
@@ -238,7 +241,9 @@ static void external_show(VkImage image, uint32_t width, uint32_t height)
             fprintf(stderr, "[SHOW] %+.2f ms\n", last ? (t - last) / 1000.0 : 0.0);
         if (last && t - last > __atomic_load_n(&s_shown_gap_us, __ATOMIC_RELAXED))
             __atomic_store_n(&s_shown_gap_us, t - last, __ATOMIC_RELAXED);
-        __atomic_add_fetch(&s_shown, 1, __ATOMIC_RELAXED);
+        unsigned n = __atomic_load_n(&s_shown, __ATOMIC_RELAXED) + 1;
+        __atomic_store_n(&s_shown_us[n & 7], t, __ATOMIC_RELAXED);
+        __atomic_store_n(&s_shown, n, __ATOMIC_RELEASE);
         last = t;
     }
     __atomic_store_n(&s_ext_set_us, g_get_monotonic_time(), __ATOMIC_RELAXED);
@@ -385,16 +390,22 @@ static const uint8_t *glyph(char c)
     return NULL;
 }
 
-/* Frame statistics over half a second, refreshed as they complete. */
+/* Frame statistics over about half a second, refreshed as they complete. A window runs from one flip to
+ * another, timed when the flips happened (not when a present saw them), so a steady 60 reads 60 and not 58
+ * or 62 from where the half second cut; where the pictures shown are counted (below), from one picture to
+ * another by when each was shown. Without flips it closes every 2 s, so a stall shows and goes on showing. */
 static char s_fps_text[48] = "-- FPS";
 static pthread_mutex_t s_fps_text_mu = PTHREAD_MUTEX_INITIALIZER;   /* (read on the title's thread too) */
 
 static void fps_track(void)
 {
     extern volatile unsigned nv2a_pcrtc_start_writes;
+    extern volatile uint64_t nv2a_pcrtc_start_ns[8];
     static unsigned last_flips;
-    static uint64_t last_flip_ns, window_ns;
-    static unsigned frames;
+    static uint64_t last_flip_ns, window_ns, window_pres_ns;
+    static unsigned frames, last_shown;
+    static int64_t last_shown_us;
+    static int stalled;   /* the last window closed without a flip: the next flip opens one */
     static double max_ms;
     static double jitter_sum;
     static unsigned jitter_n;
@@ -404,26 +415,37 @@ static void fps_track(void)
 
     clock_gettime(CLOCK_MONOTONIC, &ts);
     now = (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
-    if (!window_ns)
-        window_ns = now;
-    if (flips != last_flips) {
-        if (last_flip_ns) {
+    const uint64_t pres = now;
+    bool flipped = flips != last_flips;
+    if (flipped) {
+        if (last_flip_ns) {   /* gaps as the screen got them */
             double ms = (now - last_flip_ns) / 1e6;
             if (ms > max_ms)
                 max_ms = ms;
             jitter_sum += fabs(ms - 1000.0 / 60.0);
             jitter_n++;
         }
-        frames++;
-        last_flips = flips;
         last_flip_ns = now;
+        uint64_t flip_ns = __atomic_load_n(&nv2a_pcrtc_start_ns[flips & 7], __ATOMIC_RELAXED);
+        if (flip_ns && flip_ns <= now && flip_ns > window_ns)
+            now = flip_ns;   /* the window's edges are the flips themselves */
+        if (window_ns && !stalled)
+            frames += flips - last_flips;
+        else {
+            window_ns = now;   /* a window opens on a flip */
+            window_pres_ns = pres;
+            frames = 0;
+            stalled = 0;
+        }
+        last_flips = flips;
     }
-    if (now - window_ns >= 500000000u) {
+    if (window_ns && now > window_ns && now - window_ns >= (flipped ? 500000000u : 2000000000u)) {
         double secs = (now - window_ns) / 1e9;
         unsigned frames_logged = frames;
-        static unsigned last_shown;
-        unsigned shown = __atomic_load_n(&s_shown, __ATOMIC_RELAXED), pics = shown - last_shown;
+        unsigned shown = __atomic_load_n(&s_shown, __ATOMIC_ACQUIRE), pics = shown - last_shown;
+        int64_t shown_us = __atomic_load_n(&s_shown_us[shown & 7], __ATOMIC_RELAXED), from_us = last_shown_us;
         last_shown = shown;
+        last_shown_us = shown_us;
         int64_t gap = __atomic_exchange_n(&s_shown_gap_us, 0, __ATOMIC_RELAXED);
         unsigned count = frames;
         double worst = max_ms;
@@ -433,6 +455,10 @@ static void fps_track(void)
          * got 60). */
         if (__atomic_exchange_n(&s_interp_seen, 0, __ATOMIC_RELAXED) || pics) {
             count = pics;
+            if (pics && from_us && shown_us > from_us)
+                secs = (shown_us - from_us) / 1e6;   /* that many pictures, from the last one counted to the newest */
+            else if (pres > window_pres_ns)
+                secs = (pres - window_pres_ns) / 1e9;
             worst = gap / 1000.0;
             frames_logged = pics;
             jitter_n = 0;   /* (measured between presents, it would count two flips in one as a 33 ms frame) */
@@ -464,6 +490,8 @@ static void fps_track(void)
             last_early = nv2a_early_presents;
         }
         window_ns = now;
+        stalled = !flipped;   /* (after a stall the next window opens on the next flip) */
+        window_pres_ns = pres;
         frames = 0;
         max_ms = 0;
         jitter_sum = 0;
@@ -2326,6 +2354,8 @@ static void present_pixels_now(PGRAPHVkState *r, VkBuffer buf, int w, int h)
     };
     res = vkQueuePresentKHR(r->queue, &pi);
     nv2a_vk_queue_unlock();
+    if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR)
+        __atomic_add_fetch(&s_presents, 1, __ATOMIC_RELAXED);
     if (res == VK_ERROR_OUT_OF_DATE_KHR || (res == VK_SUBOPTIMAL_KHR && !s_system_turns))
         s_resized = true;
     if (res == VK_ERROR_SURFACE_LOST_KHR)
@@ -2812,6 +2842,8 @@ static void present_frame(PGRAPHState *pg, bool on_pfifo)
         };
         res = vkQueuePresentKHR(r->queue, &pi);
         nv2a_vk_queue_unlock();
+        if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR)
+            __atomic_add_fetch(&s_presents, 1, __ATOMIC_RELAXED);
         if (res == VK_ERROR_OUT_OF_DATE_KHR || (res == VK_SUBOPTIMAL_KHR && !s_system_turns))
             s_resized = true;
         if (res == VK_ERROR_SURFACE_LOST_KHR)
@@ -2857,4 +2889,11 @@ void nv2a_host_vk_finalize(PGRAPHState *pg)
         ANativeWindow_release(s_surface_window);
     s_surface_window = NULL;
 #endif
+}
+
+/* How many pictures the window has been handed so far: for a title that waits for the screen to really show something
+ * (Android's start with a chosen driver: frames the game runs do not prove the picture reaches the screen) */
+unsigned nv2a_present_count(void)
+{
+    return __atomic_load_n(&s_presents, __ATOMIC_RELAXED);
 }

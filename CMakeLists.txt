@@ -136,7 +136,8 @@ endif()
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/packaging/android/AndroidManifest.xml NGB_VERSION_LINE
      REGEX "android:versionName=")
 string(REGEX REPLACE ".*android:versionName=\"([^\"]+)\".*" "\\1" NGB_VERSION "${NGB_VERSION_LINE}")
-set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/fps_text.c ${CMAKE_CURRENT_SOURCE_DIR}/src/game_prompts.c APPEND PROPERTY
+set_property(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/fps_text.c ${CMAKE_CURRENT_SOURCE_DIR}/src/game_prompts.c
+             ${CMAKE_CURRENT_SOURCE_DIR}/src/android_gpu.c APPEND PROPERTY
              COMPILE_DEFINITIONS NGB_VERSION="${NGB_VERSION}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              ${CMAKE_CURRENT_SOURCE_DIR}/packaging/android/AndroidManifest.xml)
@@ -164,10 +165,14 @@ add_library(ngb_gen OBJECT ${RECOMP_GEN_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/menu_font.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fps_text.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hud.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/auto_guard.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ut_charge.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cutscene_skip.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/keep_60fps.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/hurricane_guard.c   # x2.1's sub_0001ACD0 with Auto Guard's two hooks (no src/intercept.c)
     # (src/talisman.c not built: x2.1 has its own talisman switch, src/hurricane_hint.c -- user 2026-11-23)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/responsive.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/death_screen.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fiber_delete.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/kitetsu_levels.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/sound_boot.c

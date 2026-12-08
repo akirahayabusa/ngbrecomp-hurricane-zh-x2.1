@@ -42,7 +42,8 @@ No game data is included. You need your own copy of the game and the x2.1 patch.
   Cutscene and Responsive Menus (each off unless chosen); cheats including Infinite Items (healing items, the
   Talisman of Rebirth and the jewels), Infinite Projectiles and One Hit Kill, and the unlocks (difficulties,
   costumes, Missions, the arcade game, Movie Theater; All Weapons, All Armlets and All Scrolls) on the same page, with Lock Cheats;
-  under Display a Field of View (50, the game's, to 100), Menus and Screens (4:3 on a wide screen) and a HUD on/off switch; Default Settings on
+  Auto Guard among the cheats; under Gameplay Skip Death Screen and Auto Chapter Screen; under Controls Mouse Aims the Bow and
+  Right Stick Aims the Bow; under Display Keep 60 FPS, a Field of View (50, the game's, to 100), Menus and Screens (3:2 on a wide screen) and a HUD on/off switch; Default Settings on
   every page; the game's Music, Sound Effects and Voice volumes and Positional Audio
   (Off / Clear / Mixed / Console, Mixed by default) under Sound; sound mixed on the PC (the game's DirectSound on a host mixer: positional 3D sound, the console's
   room reverb, and 5.1 surround with Audio Output Auto / Stereo / 5.1); about 250 MB of video memory at the default settings (was over 3 GB before 0.9.27), and
@@ -59,7 +60,7 @@ recompiled; its main-menu entry is not shown.
 
 ## Release files
 
-Each release on the [Releases](../../releases) page has these files (`<ver>` is the version, e.g. `1.1.0`). All of
+Each release on the [Releases](../../releases) page has these files (`<ver>` is the version, e.g. `1.1.4`). All of
 them need **your own vb-zh-x2.1 disc image** (the retail USA image with the vb-zh-x2.1 patch, or its extracted
 files); none of them holds game data.
 
@@ -113,7 +114,7 @@ F10 frame-rate counter, F11 or Alt+Enter fullscreen. Saves are separate from Xbo
 ## Versions
 
 Releases follow the ngbrecomp version they are based on (`hurricane-v0.9.9` = ngbrecomp 0.9.9); our own
-updates on top of one add `-1`, `-2`, ... The window title shows it: `Ninja Gaiden Black Hurricane_x2.1_v1.1.0`.
+updates on top of one add `-1`, `-2`, ... The window title shows it: `Ninja Gaiden Black Hurricane_x2.1_v1.1.4`.
 
 ## Changes from ngbrecomp
 
@@ -142,6 +143,8 @@ Branch `hurricane`, merged with upstream as it moves on:
   Falcon) are left out: x2.1 has the triggers itself (LT the Ninja of the Future, RT the cursed Ryu, both the Shinobi
   Shozoku, at New Game, missions and Load Game). Upstream's remembered text language is left out too: x2.1 starts in
   Chinese each time.
+- Upstream's Auto Guard hooks are in its retail sub_0001ACD0 (src/intercept.c, left out); here they are on x2.1's own,
+  lifted with its Intercept instruction (`src/hurricane_guard.c`, `tools/make_guard114.py` of the working folder).
 - The icon's picture is our own (upstream's code, our `ngb.ico`), and the Chinese glyphs' quads end before the next
   row of x2.1's font page (`zh_glyph_bottom` in `src/pause_tab.c`).
 

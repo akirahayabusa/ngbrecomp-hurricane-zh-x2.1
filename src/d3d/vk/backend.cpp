@@ -3698,16 +3698,19 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
             const Target* zt = rt ? rt : ds;   // (a depth-only pass: its depth target's scale)
             float zs = zt ? float(zt->img.w) / float(std::max<uint32_t>(zt->gw, 1)) : 1.0f;
             k.zslope = Bits(SimpleState(s, kMSlopeScale)) * std::max(zs, 1.0f);
-            // and three times the game's slope part where nothing writes depth (#213): the lava light laid over the
-            // cave walls specked at grazing angles, its margin too small (twice left a few in the Magma and Ice
-            // Caverns); what writes depth (shadow casters) as the game
-            // sets it. NGB_D3D_ZSLOPE_X=<n>: n times instead (1: as the game sets it; kept within 1..8)
+            // and three times the game's slope part for light added over what is drawn (blended ONE, ADD, no depth
+            // written, #213): the lava light laid over the cave walls specked at grazing angles, its margin too small
+            // (twice left a few in the Magma and Ice Caverns). Only for that: the terrain's own shadows laid over it
+            // (source alpha over the rest; in Chapter 1 the largest slope part the game sets) and Ryu's shadow (with
+            // #106's pull of its own) reached through Ryu and the edges of rock in front of them at three times, seen
+            // along the floor (#334). Those, and what writes depth (shadow casters), as the game sets it.
+            // NGB_D3D_ZSLOPE_X=<n>: n times instead for the added light (1: as the game sets it; kept within 1..8)
             static const float zslope_x = [] {
                 const char* e = std::getenv("NGB_D3D_ZSLOPE_X");
                 float x = e ? float(std::atof(e)) : 3.0f;
                 return x >= 1.0f && x <= 8.0f ? x : (e ? 1.0f : 3.0f);
             }();
-            if (!k.zwrite) k.zslope *= zslope_x;
+            if (!k.zwrite && k.blend && k.dst == 1 && k.op == 0x8006) k.zslope *= zslope_x;
         }
         if (SectionPull() > 0 && a.topology == Topology::Triangles && k.zen && k.has_ds) {   // a pull of 0 turns it off
             // by the vertex buffer (its header in the towers' chunk), not the texture: every pass over the same mesh -- the
@@ -3902,7 +3905,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     if (glow_pass) c.bump[3][2]=GlowStrength(); // unused by this single-texture draw
     // The 2D (screen-space draws into the back buffer) on a wider screen. The game's 2D screens -- menus,
     // the title, chapter cards (src/pc_menu.c says which) -- in its 16:9 look, stretched no wider than 16:9,
-    // or with Menus 4:3 the console's 4:3 picture in the middle. In play stretched alike, the HUD's elements
+    // or with Menus and Screens Corrected in their own 3:2 shape in the middle. In play stretched alike, the HUD's elements
     // to the screen's sides and corners (HudPlace); with HUD Aspect Corrected those elements in their own
     // shape (ngb_hud_shape: 4:3 over the screen's shape), words and subtitles stretched as the menus;
     // what spans the screen (fades, letterbox bars) and what is off it as drawn.
@@ -4081,7 +4084,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 // (21:9) narrowed to the middle 16:9 (kx), on a narrower one (16:10) shortened to it (ky);
                 // a 2D screen (menus, the title, chapter cards) whole, clipped there; in play the HUD's
                 // elements to the screen's sides and corners (HudPlace)
-                // (a 2D screen in ngb_menu_box's box: the same 16:9, or 4:3 with Menus and Screens Corrected, #301;
+                // (a 2D screen in ngb_menu_box's box: the same 16:9, or 3:2 with Menus and Screens Corrected, #301;
                 // the present's bars and the mouse follow that box too)
                 // An item's or a tip's screen over play (drawn over an opaque cover) the same with Menus and Screens
                 // Corrected: its picture, name and panel in that box -- what covers most of the screen, its background,
@@ -5396,7 +5399,7 @@ void VulkanBackend::Present(const Surface& front) {
             float bars = 0, bars_y = 0;
             bool fed_back = false;
             if (pk_.stretched && ScreenFrame(threed_) && t->gw >= 640) {   // (not in play: 3D the screen's shape)
-                float km = pk_.menu_kx, ky = pk_.menu_ky;   // (16:9, or 4:3 with Menus and Screens Corrected)
+                float km = pk_.menu_kx, ky = pk_.menu_ky;   // (16:9, or 3:2 with Menus and Screens Corrected)
                 if (km < 0.999f) bars = (1 - km) / 2;
                 if (ky < 0.999f) bars_y = (1 - ky) / 2;
                 // a menu drawn over the paused game (the save statue's) shows the game around it; the menus with

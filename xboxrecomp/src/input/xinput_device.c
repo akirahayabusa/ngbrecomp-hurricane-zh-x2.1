@@ -246,6 +246,11 @@ void xbox_InputMouseStick(float full, short *x, short *y)
     *x = *y = 0;
 }
 
+void xbox_InputMouseTake(int *dx, int *dy)
+{
+    *dx = *dy = 0;
+}
+
 DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
 {
     XINPUT_VIBRATION xi_vib;
@@ -567,6 +572,8 @@ void xbox_InputNintendoLabels(int labels)
 }
 /* Mouse motion since the last sample, for the right stick (see keyboard_state). */
 static volatile int g_mouse_dx, g_mouse_dy;
+/* The same motion again, in counts, for a title that turns by it directly (xbox_InputMouseTake). */
+static volatile int g_take_dx, g_take_dy;
 
 static void set_kbm(int on)
 {
@@ -601,6 +608,8 @@ static int SDLCALL pad_event_watch(void *unused, SDL_Event *ev)
     case SDL_MOUSEMOTION:
         __atomic_add_fetch(&g_mouse_dx, ev->motion.xrel, __ATOMIC_RELAXED);
         __atomic_add_fetch(&g_mouse_dy, ev->motion.yrel, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&g_take_dx, ev->motion.xrel, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&g_take_dy, ev->motion.yrel, __ATOMIC_RELAXED);
         if (abs(ev->motion.xrel) + abs(ev->motion.yrel) > 3)   /* not a nudge of the desk */
             set_kbm(1);
         break;
@@ -693,6 +702,16 @@ void xbox_InputMouseStick(float full, SHORT *x, SHORT *y)
     sy = sy > 1 ? 1 : sy < -1 ? -1 : sy;
     *x = (SHORT)(sx * 32767);
     *y = (SHORT)(sy * 32767);
+}
+
+/* The mouse's motion in counts since the last call (x right, y down), unfiltered: for a turn by the mouse itself
+ * rather than by a stick. */
+void xbox_InputMouseTake(int *dx, int *dy)
+{
+    *dx = __atomic_exchange_n(&g_take_dx, 0, __ATOMIC_RELAXED);
+    *dy = __atomic_exchange_n(&g_take_dy, 0, __ATOMIC_RELAXED);
+    if (!SDL_GetRelativeMouseMode())   /* the pointer not captured (NGB_NO_MOUSE_CAPTURE): its moves turn nothing */
+        *dx = *dy = 0;
 }
 
 /* Must run on the thread that pumps SDL events (the window's). */
@@ -923,7 +942,8 @@ int xbox_InputControllerPresent(void)
 #ifdef __ANDROID__
 /* A handheld's built-in controller (an AYN Thor's, #321) can have no motor of its own as Android reports it: its
  * vibration is the device's own vibrator, which SDL offers as the haptic device "VIBRATOR_SERVICE". Player 1's
- * rumble goes there when the controller cannot rumble. The strength is the stronger motor's; on a vibrator
+ * rumble goes there when the controller cannot rumble, and when there is no controller at all: the touch controls
+ * are player 1 then (#328). The strength is the stronger motor's; on a vibrator
  * without amplitude control any strength is full. */
 static SDL_Haptic *device_vibrator(void)
 {
@@ -944,10 +964,11 @@ static SDL_Haptic *device_vibrator(void)
             }
         }
     }
-    fprintf(stderr, "[INPUT] the device's vibrator: %s\n", h ? "for a controller without rumble" : "none");
+    fprintf(stderr, "[INPUT] the device's vibrator: %s\n", h ? "for the touch controls or a controller without rumble" : "none");
     return h;
 }
 
+static int s_vibrated;   /* the device's vibrator has been played (so a stop is ever needed) */
 static void device_rumble(WORD l, WORD r)
 {
     static WORD last = 0;
@@ -957,8 +978,15 @@ static void device_rumble(WORD l, WORD r)
     Uint32 now = SDL_GetTicks();
     if (!h || (v == last && (v == 0 || now - at < 500)) || (v != last && v && now - at < 40))
         return;                                        /* (stopped once; a change at most every 40 ms) */
-    if (v)
+    static int rlog = -1;   /* NGB_RUMBLE_LOG=1: each strength sent to the device's vibrator */
+    if (rlog < 0)
+        rlog = getenv("NGB_RUMBLE_LOG") != NULL;
+    if (rlog && v != last)
+        fprintf(stderr, "[RUMBLE] device vibrator %u\n", (unsigned)v);
+    if (v) {
         SDL_HapticRumblePlay(h, v / 65535.0f, 1000);
+        s_vibrated = 1;
+    }
     else
         SDL_HapticRumbleStop(h);
     last = v;
@@ -981,11 +1009,14 @@ DWORD xbox_InputSetState(DWORD dwPort, const XBOX_VIBRATION *pVibration)
      * controller (a fraction of a millisecond, under the lock the pad reads
      * take too). */
 #ifdef __ANDROID__
-    if (c && dwPort == 0 && !SDL_GameControllerHasRumble(c)) {
+    /* (no controller at all: the touch controls, #328 -- not a slot 0 left empty while another pad plays on) */
+    if (dwPort == 0 && (c ? !SDL_GameControllerHasRumble(c) : !xbox_InputControllerPresent())) {
         device_rumble(pVibration->wLeftMotorSpeed, pVibration->wRightMotorSpeed);
         SDL_UnlockMutex(g_pad_lock);
         return ERROR_SUCCESS;
     }
+    if (dwPort == 0 && s_vibrated)
+        device_rumble(0, 0);   /* (a controller that rumbles took over: the phone's stopped at once, not after its 1 s) */
 #endif
     if (c) {
         static SDL_GameController *last_pad[XBOX_MAX_CONTROLLERS];

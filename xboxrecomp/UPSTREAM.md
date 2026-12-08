@@ -31,3 +31,15 @@ revisions.
 
 The Apple Silicon macOS port imports `src/platform/mmio_decode_a64.h` from upstream
 commit `eb0aa1d` (v0.14).
+
+Ported from upstream on 2026-12-03 (adapted to this copy's translator): `c9c9701` (an MSVC offset frame,
+`push ebp; lea ebp, [esp +/- N]`, owns a frame), `d8e24ad` (`RECOMP_STUB_LOG=1` names each unresolved
+stub the first time it runs), the signed conditions after adc/sbb from `00e9518`, and the undefined-behaviour
+fixes of `cebfc64` (neg in unsigned arithmetic) and `47ea2b6` (a register shift count masked to five bits).
+Upstream's `57f47ff` (per-edge conditions at flag joins) was already here in another form; it never ran
+for functions without a back edge, whose join planner read the flag states before they were computed --
+fixed here instead.
+Also from upstream on 2026-12-03: `7a8e7be` and `9c52620`, the MMX and SSE float helpers as SSE2 intrinsics on
+x86-64 (other hosts keep the scalar loops), with their tests in `tests/mmx_helpers` and `tests/xmm_helpers`;
+this runtime has no `XMM_CVT_PS2DQ`, so the XMM test compares that one against its own reference.
+
