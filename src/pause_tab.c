@@ -238,7 +238,9 @@ static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out whe
 #define CTL_DEF  (CTL_BIND0 + A_COUNT)
 #define CTL_ROWS (CTL_DEF + 1)
 #define CTL_IS_BIND(r) ((r) >= CTL_BIND0 && (r) < CTL_DEF)
-#define CTL_TOGGLE(r) (((r) >= CTL_INVX && (r) <= CTL_INVX + 4) || (r) == CTL_RESET || (r) == CTL_BOWAIM || (r) == CTL_STICKAIM)
+/* (Hurricane: the four hidden camera rows are never a row -- before row 0, where -1 is "on the strip": only D-Pad
+ * Camera, row 0, of the five. Counting them made the strip show Start in Third Person's help.) */
+#define CTL_TOGGLE(r) ((r) == CTL_INVX + 4 || (r) == CTL_RESET || (r) == CTL_BOWAIM || (r) == CTL_STICKAIM)
 #define CTL_TOGGLE_K(r) ((r) == CTL_RESET ? 5 : (r) == CTL_BOWAIM ? 6 : (r) == CTL_STICKAIM ? 7 : (r) - CTL_INVX)   /* (its place in the two lists below) */
 static const char *const s_ctl_toggle_name[8] = {
     "Invert Camera X", "Invert Camera Y", "Invert First-Person X", "Start in Third Person",
