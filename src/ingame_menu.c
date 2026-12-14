@@ -34,7 +34,8 @@
 #include "apu/apu.h"
 #include "hurricane_zh.h"   /* Hurricane x2.1: the text in Chinese */
 
-enum { KEY_UP = 1, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK, KEY_CLEAR };
+enum { KEY_UP = 1, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK, KEY_CLEAR, KEY_ENTER };
+#define KEY_REPEAT_BIT 0x200
 
 /* The settings the game runs with; what the menu starts from. */
 static NgbSettings s_running;
@@ -106,7 +107,7 @@ void ngb_menu_set_running(const NgbSettings *s)
  * audio (0 off, 1 the HRTF filters, 2 clear, their levels only; #30, #86), 24 the HUD (src/hud.c, #80), 25 the audio
  * output (0 auto, 1 stereo, 2 5.1; src/audio), 26-28 the main menu's MISSIONS, ARCADE NINJA GAIDEN and
  * MOVIE THEATER unlocked (src/cheats.c, saved), 29 Lower Detail Under Load (src/d3d/d3d.c), 30 the render thread
- * (src/d3d/hle.cpp, the Multithreaded Renderer), 31 unused (upstream's Intercept, #109, left out: x2.1 has its own), 32 all weapons (a cheat), 33 Essence-Only Charging (src/ut_charge.c), 34 Skip Any Cutscene (src/cutscene_skip.c), 35 the GPU Driver (Android, 0 the phone's, 1 Turnip; offered only where both work, src/android_gpu.c, #151), 36 Responsive Menus (src/responsive.c), 37 all armlets, 38 all technique scrolls and 39 one hit kill (cheats), 41 HUD Style (#121), 42 HUD Aspect, 43, 44 unused (x2.1 has its own talisman switch and bow crosshair), 45 Frame Interpolation (src/d3d/gpu/threaded.cpp), 47 Shuriken Icon (src/hud.c), 48 the touch layout, 49 Touch Opacity and 50 the touch controls hidden when idle (src/touch_pad.c), 54 Skip Death Screen and 55 Auto Chapter Screen (src/death_screen.c), 56 Mouse Aims the Bow (src/camera.c), 57 Auto Guard (a cheat; Hurricane: src/hurricane_guard.c), 58 Keep 60 FPS (src/keep_60fps.c), 59 Right Stick Aims the Bow (src/camera.c). A change applies at once (8, 9, 25 and 35 at the next start, 30 after a restart) and is saved, the
+ * (src/d3d/hle.cpp, the Multithreaded Renderer), 31 unused (upstream's Intercept, #109, left out: x2.1 has its own), 32 all weapons (a cheat), 33 Essence-Only Charging (src/ut_charge.c), 34 Skip Any Cutscene (src/cutscene_skip.c), 35 the GPU Driver (Android, 0 the phone's, 1 Turnip; offered only where both work, src/android_gpu.c, #151), 36 Responsive Menus (src/responsive.c), 37 all armlets, 38 all technique scrolls, 39 one hit kill and 40 instant charge (cheats), 41 HUD Style (#121), 42 HUD Aspect, 43, 44 unused (x2.1 has its own talisman switch and bow crosshair), 45 Frame Interpolation (src/d3d/gpu/threaded.cpp), 47 Shuriken Icon (src/hud.c), 48 the touch layout, 49 Touch Opacity and 50 the touch controls hidden when idle (src/touch_pad.c), 54 Skip Death Screen and 55 Auto Chapter Screen (src/death_screen.c), 56 Mouse Aims the Bow (src/camera.c), 57 Auto Guard (a cheat; Hurricane: src/hurricane_guard.c), 58 Keep 60 FPS (src/keep_60fps.c), 59 Right Stick Aims the Bow (src/camera.c). A change applies at once (8, 9, 25 and 35 at the next start, 30 after a restart) and is saved, the
  * cheats' not. */
 int ngb_cheat(int which);
 void ngb_cheat_set(int which, int on);
@@ -181,6 +182,7 @@ static int setting_of(const NgbSettings *s, int which)
     case 36: return s->responsive_menus;
     case 35: return s->gpu_driver;
     case 25: return s->audio_output;
+    case 63: return s->texture_packs;
     default: return s->show_fps;
     }
 }
@@ -203,6 +205,8 @@ int ngb_pc_setting(int which)
         return ngb_cheat(which == 32 ? 6 : which - 30);
     if (which == 57)                                   /* auto guard */
         return ngb_cheat(10);
+    if (which == 40)                                   /* instant charge */
+        return ngb_cheat(11);
     if (which == 14 || which == 16 || which == 17) {
         ngb_pc_setting(0);
         return which == 14 ? s_running.all_difficulties : which == 16 ? s_running.all_costumes : s_running.movie_43;
@@ -227,7 +231,7 @@ int ngb_pc_setting_default(int which)
     if (which >= 60 && which <= 62)
         return ngb_volume_default(which - 60);
     if ((which >= 11 && which <= 17) || which == 21 || which == 22 || (which >= 26 && which <= 28) || which == 32 ||
-        (which >= 37 && which <= 39) || which == 57)
+        (which >= 37 && which <= 40) || which == 57)
         return 0;
     NgbSettings d;
     ngb_settings_defaults(&d);
@@ -238,7 +242,7 @@ int ngb_pc_setting_default(int which)
  * cheats?" is answered Yes */
 void ngb_cheats_lock(void)
 {
-    static const int all[] = { 11, 12, 13, 14, 15, 16, 21, 22, 26, 27, 28, 32, 37, 38, 39, 57 };
+    static const int all[] = { 11, 12, 13, 14, 15, 16, 21, 22, 26, 27, 28, 32, 37, 38, 39, 40, 57 };
     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
         ngb_pc_set_setting(all[i], 0);
     ngb_pc_set_setting(46, 0);
@@ -251,8 +255,8 @@ void ngb_pc_set_setting(int which, int value)
         return;
     }
     if ((which >= 11 && which <= 13) || which == 15 || which == 21 || which == 22 || which == 32 || which == 37 ||
-        which == 38 || which == 39 || which == 57) {
-        ngb_cheat_set(which == 57 ? 10 : which == 32 ? 6 : which >= 37 ? which - 30 : which == 15 ? 3 :
+        which == 38 || which == 39 || which == 40 || which == 57) {
+        ngb_cheat_set(which == 57 ? 10 : which == 40 ? 11 : which == 32 ? 6 : which >= 37 ? which - 30 : which == 15 ? 3 :
                       which >= 21 ? which - 17 : which - 11, value);
         return;
     }
@@ -277,6 +281,12 @@ void ngb_pc_set_setting(int which, int value)
     case 8: s_running.skip_intro = value; break;        /* both at the next start */
     case 9: s_running.show_launcher = value; break;
     case 18: s_running.smooth_glow = value == 3 ? 3 : 2; break;
+    case 63: {
+        extern void pgraph_vk_texpack_set_enabled(bool enabled);
+        s_running.texture_packs = !!value;
+        pgraph_vk_texpack_set_enabled(s_running.texture_packs != 0);
+        break;
+    }
     case 23: s_running.positional_audio = value < 0 || value > 3 ? 1 : value; ngb_audio_set_positional(s_running.positional_audio); break;
     case 24: s_running.show_hud = !!value; break;
     case 41: s_running.hud_style = !!value; break;
@@ -343,7 +353,7 @@ int ngb_cheats_unlocked(void)
         return 1;
     int on = ngb_pc_setting(14) || ngb_pc_setting(16) || ngb_pc_setting(26) || ngb_pc_setting(27) ||
              ngb_pc_setting(28);
-    for (int i = 0; i < 11 && !on; i++)
+    for (int i = 0; i < 12 && !on; i++)
         on = ngb_cheat(i);
     if (on)
         ngb_pc_set_setting(46, 1);
@@ -436,6 +446,16 @@ static bool tab_shown(void)
            __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE) - s_tab_seen_frame < 2;
 }
 
+static bool tab_frame_gap(void)
+{
+    return __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE) - s_tab_seen_frame >= 2;
+}
+
+uint32_t ngb_tab_game_frames(void)
+{
+    return __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
+}
+
 static void tab_push(int k)
 {
     unsigned t = s_tab_tail;
@@ -456,6 +476,7 @@ static int tab_pop(void)
 }
 
 static uint32_t pad_bits(void);
+static void pulse_push(uint32_t p);
 static uint32_t s_tab_prev, s_tab_rbit;
 
 /* F1 (and Back+Start) no longer open the settings menu: it is reached from the
@@ -474,8 +495,27 @@ static uint64_t s_tab_rat;
 /* The game's thread, each frame the Options tab is the chosen one: A (or
  * Enter) gives its page the pad, B (Esc) gives it back; while the page has
  * it the game sees no pad, and the key for the page (KEY_UP .. KEY_BACK, the
- * back already acted on) is returned. */
-int ngb_pause_tab_key(int *focus)
+ * back already acted on) is returned. page: one of the pause menu's tabs
+ * (Settings, Exit), whose keys are the game's pages': A or Down gives it the
+ * pad, and Start closes the menu, as on the game's pages. Enter is only the
+ * Start the keyboard's bindings make of it there, not an A as well. */
+static int s_tab_page_last;            /* the page tab_key was last called for (1 Settings, 2 Exit) */
+static int s_tab_lr;                   /* the pad given or taken by L or R: no sound of the page's for it */
+static int s_tab_repeat;               /* 1 when the returned key came from auto-repeat or mouse wheel */
+static uint32_t s_lr_pulse_frame;      /* last game frame an L/R pulse (mouse X1/X2 or prompt click) was queued */
+int ngb_pause_tab_lr(void)
+{
+    int r = s_tab_lr;
+    s_tab_lr = 0;
+    return r;
+}
+
+int ngb_pause_tab_repeat(void)
+{
+    return s_tab_repeat;
+}
+
+static int tab_key(int *focus, int page)
 {
     static const struct { uint32_t bit; int key; } map[] = {
         { XBOX_GAMEPAD_DPAD_UP, KEY_UP }, { XBOX_GAMEPAD_DPAD_DOWN, KEY_DOWN },
@@ -495,16 +535,42 @@ int ngb_pause_tab_key(int *focus)
     }
     if (*focus && !s_tab_focus)            /* given back meanwhile */
         *focus = 0;
-    if (!tab_shown()) {                    /* just shown: what is held does nothing */
+    s_tab_repeat = 0;
+    /* Come onto the page by L or R (still held, or a recent L/R mouse pulse): the pad its at once, as the game's
+     * pages have it after a tab changed that way (from its list or its tab alike) */
+    const int arrived = page && (tab_frame_gap() || page != s_tab_page_last);
+    if (page)
+        s_tab_page_last = page;
+    const uint32_t gf = __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
+    const uint32_t lrf = __atomic_load_n(&s_lr_pulse_frame, __ATOMIC_ACQUIRE);
+    const int lr_arrived = (pad_bits() & (3u << 18)) || (lrf && gf - lrf < 4);
+    if (arrived && !*focus && !s_open && lr_arrived) {
+        *focus = s_tab_focus = 1;
+        usb_gamepad_block = 1;
+        s_wait_release = false;
+        s_tab_lr = 1;
+        tab_mark(now);
+        s_tab_prev = pad_bits();           /* (the L or R held: not a press of the page's) */
+        while (tab_pop())
+            ;
+        return 0;
+    }
+    if (!tab_shown() || arrived) {         /* just shown: what is held does nothing */
         s_tab_prev = pad_bits();
         while (tab_pop())
             ;
     }
     tab_mark(now);
     uint32_t b = pad_bits(), pressed = b & ~s_tab_prev;
-    if (xbox_InputKeyboardActive())
+    if (xbox_InputKeyboardActive() && !page)
         pressed &= ~XBOX_GAMEPAD_START;    /* Enter's: the keys come as keys (nv2a_window_event_hook) */
     int key = tab_pop();
+    if (key & KEY_REPEAT_BIT) {
+        key &= ~KEY_REPEAT_BIT;
+        s_tab_repeat = 1;
+    }
+    if (key == KEY_ENTER)                  /* (on a page, only the Start it is bound to, which comes as the pad's) */
+        key = page ? 0 : KEY_OK;
     {   /* NGB_OPTIONS_TEST=<keys>: for headless tests, one key every 400 ms
          * from a second after the tab is first shown -- u d l r o b. */
         static const char *t;
@@ -535,18 +601,28 @@ int ngb_pause_tab_key(int *focus)
         now >= s_tab_rat) {
         s_tab_rat = now + 90;
         for (unsigned i = 0; i < 4; i++)
-            if (map[i].bit == s_tab_rbit)
+            if (map[i].bit == s_tab_rbit) {
                 key = map[i].key;
+                s_tab_repeat = 1;
+            }
     }
     if (!(b & s_tab_rbit))
         s_tab_rbit = 0;
 
     if (!*focus) {
-        if (key == KEY_OK && !s_open) {
+        if ((key == KEY_OK || (page && key == KEY_DOWN)) && !s_open) {
             *focus = s_tab_focus = 1;
             usb_gamepad_block = 1;
         }
         return 0;                          /* the game's pad meanwhile */
+    }
+    if (page && (pressed & XBOX_GAMEPAD_START)) {   /* Start: the game's, as on its pages (the menu closed) */
+        *focus = s_tab_focus = 0;
+        s_wait_release = false;
+        usb_gamepad_block = 0;             /* now: the game sees the press */
+        pulse_push(XBOX_GAMEPAD_START);
+        s_tab_lr = 1;                      /* (no sound of the page's: the menu's closing is heard) */
+        return 0;
     }
     if (key == KEY_BACK) {
         static int log = -1;   /* NGB_TAB_LOG=1 (debugging, #261): where a back came from */
@@ -572,10 +648,15 @@ int ngb_pause_tab_key(int *focus)
         *focus = s_tab_focus = 0;
         s_wait_release = false;
         usb_gamepad_block = 0;             /* now: the game sees the press */
+        if (page)
+            s_tab_lr = 1;
         return 0;
     }
     return key;
 }
+
+int ngb_pause_tab_key(int *focus) { return tab_key(focus, 0); }
+int ngb_pause_page_key(int *focus, int page) { return tab_key(focus, page); }
 
 /* The Are you sure? box (src/pause_tab.c) has the pad as a tab's page
  * would: the game sees none until it is given back and let go. */
@@ -586,6 +667,20 @@ void ngb_tab_take_pad(void)
     s_wait_release = false;
     tab_mark(mono_ms());
     s_tab_prev = pad_bits();               /* what is held now does nothing */
+}
+
+/* A page's Left or Right (Exit's: it has no sides to go to): the pad given back with the press still the
+ * game's, which moves its tabs by it as from its own pages; no sound of the page's for it */
+void ngb_tab_pass_press(int dir)
+{
+    s_tab_focus = 0;
+    s_wait_release = false;
+    usb_gamepad_block = 0;
+    if (dir < 0)
+        pulse_push(XBOX_GAMEPAD_DPAD_LEFT);
+    else if (dir > 0)
+        pulse_push(XBOX_GAMEPAD_DPAD_RIGHT);
+    s_tab_lr = 1;
 }
 
 void ngb_tab_give_pad(void)
@@ -908,6 +1003,10 @@ static SDL_SpinLock s_pulse_lock;
 
 static void pulse_push(uint32_t p)
 {
+    if (p == (0x100u | 0x40u) || p == (0x100u | 0x80u)) {
+        uint32_t f = __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
+        __atomic_store_n(&s_lr_pulse_frame, f ? f : 1, __ATOMIC_RELEASE);
+    }
     SDL_AtomicLock(&s_pulse_lock);
     unsigned t = s_pulse_tail;
     if (t - s_pulse_head < 16) {
@@ -942,9 +1041,13 @@ static void pulse_tick(void)
     if (!cur && now >= gap && s_pulse_head != __atomic_load_n(&s_pulse_tail, __ATOMIC_ACQUIRE)) {
         cur = s_pulse[s_pulse_head % 16];
         s_pulse_head = s_pulse_head + 1;
-        if (cur & 0x100)
+        if (cur & 0x100) {
+            if (cur == (0x100u | 0x40u) || cur == (0x100u | 0x80u)) {
+                uint32_t f = __atomic_load_n(&s_game_frames, __ATOMIC_ACQUIRE);
+                __atomic_store_n(&s_lr_pulse_frame, f ? f : 1, __ATOMIC_RELEASE);
+            }
             __atomic_or_fetch(&usb_gamepad_inject_analog, (uint8_t)cur, __ATOMIC_RELEASE);
-        else
+        } else
             __atomic_or_fetch(&usb_gamepad_inject, (uint8_t)cur, __ATOMIC_RELEASE);
         until = now + 45;
     }
@@ -1434,7 +1537,7 @@ static bool game_mouse(const SDL_Event *ev)
         }
         if (ev->type == SDL_MOUSEWHEEL && s_tab_focus) {
             if (wheel_dir(ev))
-                tab_push(wheel_dir(ev) > 0 ? KEY_UP : KEY_DOWN);
+                tab_push((wheel_dir(ev) > 0 ? KEY_UP : KEY_DOWN) | KEY_REPEAT_BIT);
             return true;
         }
         if (s_tab_focus && ngb_pause_tab_page() == 3 &&   /* the Controls panel: the menu under it sees no mouse */
@@ -1554,14 +1657,14 @@ void nv2a_window_event_hook(const void *sdl_event)
         case SDLK_LEFT:   key = KEY_LEFT; break;
         case SDLK_RIGHT:  key = KEY_RIGHT; break;
         case SDLK_RETURN: case SDLK_KP_ENTER:
-            if (!(ev->key.keysym.mod & KMOD_ALT)) key = KEY_OK;
+            if (!(ev->key.keysym.mod & KMOD_ALT)) key = KEY_ENTER;   /* (an A in the boxes; on a page, Start) */
             break;
         case SDLK_ESCAPE: case SDLK_BACKSPACE: key = KEY_BACK; break;
         case SDLK_DELETE: key = KEY_CLEAR; break;
         default: break;
         }
         if (key)
-            tab_push(key);
+            tab_push(ev->key.repeat ? (key | KEY_REPEAT_BIT) : key);
     }
     if (k == SDLK_F1 && !ev->key.repeat && f1_menu()) {
         if (!s_open)

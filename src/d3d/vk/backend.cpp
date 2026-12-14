@@ -69,6 +69,7 @@ extern "C" volatile int ngb_nv2a_logdraws;   // xemu pgraph/vk/draw.c
 // Texture packs (xboxrecomp pgraph/vk/texpack.c: NV2A_TEX_REPLACE's folder of <id>.png, NV2A_TEX_DUMP's)
 extern "C" {
 bool pgraph_vk_texpack_active(void);
+bool pgraph_vk_texpack_enabled(void);
 bool pgraph_vk_texpack_has(uint64_t id);
 uint8_t* pgraph_vk_texpack_load(uint64_t id, int* w, int* h);
 void pgraph_vk_texpack_free(uint8_t* px);
@@ -775,6 +776,7 @@ private:
     bool view_seen_ = false;
     uint32_t image_max_ = 4096;   // maxImageDimension2D: a texture pack's picture past it is not used
     std::unique_ptr<PackLoader> pack_loader_;   // texture pack pictures, read off this thread (#258)
+    bool pack_enabled_last_ = true;             // last seen pgraph_vk_texpack_enabled() state (#344)
     float lod_bias_max_ = 0.0f;   // maxSamplerLodBias    // the largest point (largePoints): the particles are point sprites (#51)
     float line_max_ = 1.0f;
     VkSampleCountFlags ms_counts_ = VK_SAMPLE_COUNT_1_BIT;   // the device's for colour and depth together
@@ -1281,12 +1283,48 @@ bool VulkanBackend::Init(uint32_t, uint32_t) {
     bci.size = kRingSize;
     bci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                 VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    // Every draw's vertices, indices and constants are copied in here (6-20 MB a frame in a busy scene). On a
+    // discrete card VMA's choice is the CPU's window into video memory, written over PCIe: without Resizable BAR
+    // that copy ran at 0.4 GB/s on an RTX 30-series under Windows, against 28 GB/s into cached system memory,
+    // and busy scenes went to slow motion (#342). There the ring is cached system memory, which the GPU reads
+    // once per draw over PCIe; it must stay coherent, the ring is never flushed. Phones and integrated GPUs keep
+    // VMA's choice (system memory either way). NGB_D3D_RING=host asks for system memory on any GPU, any other
+    // value keeps VMA's choice, for comparing.
+    const char* ring_env = std::getenv("NGB_D3D_RING");
+    VkPhysicalDeviceProperties dp;
+    vkGetPhysicalDeviceProperties(phys_, &dp);
+    bool ring_host = ring_env ? !std::strcmp(ring_env, "host") : dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
     VmaAllocationCreateInfo aci{};
     aci.usage = VMA_MEMORY_USAGE_AUTO;
     aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    if (ring_host) {
+        aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        aci.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        aci.preferredFlags = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+        // (VMA does not keep a random-access, host-preferred request out of video memory: a driver listing a
+        // cached window of it first would get it. Only system memory types are offered.)
+        VkPhysicalDeviceMemoryProperties mp;
+        vkGetPhysicalDeviceMemoryProperties(phys_, &mp);
+        for (uint32_t i = 0; i < mp.memoryTypeCount; i++)
+            if (!(mp.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) aci.memoryTypeBits |= 1u << i;
+    }
     VmaAllocationInfo info;
-    VKCHECK(vmaCreateBuffer(vma_, &bci, &aci, &ring_, &ring_mem_, &info));
+    if (vmaCreateBuffer(vma_, &bci, &aci, &ring_, &ring_mem_, &info) != VK_SUCCESS) {
+        aci.usage = VMA_MEMORY_USAGE_AUTO;   // (no such memory: VMA's own choice, as before)
+        aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        aci.requiredFlags = aci.preferredFlags = 0;
+        aci.memoryTypeBits = 0;
+        VKCHECK(vmaCreateBuffer(vma_, &bci, &aci, &ring_, &ring_mem_, &info));
+    }
     ring_cpu_ = static_cast<uint8_t*>(info.pMappedData);
+    {
+        VkMemoryPropertyFlags mf = 0;
+        vmaGetAllocationMemoryProperties(vma_, ring_mem_, &mf);
+        std::fprintf(stderr, "[D3D] upload ring: memory type %u, %s%s\n", info.memoryType,
+                     (mf & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ? "video memory" : "system memory",
+                     (mf & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) ? ", cached" : "");
+    }
 
     // set 0: VC, DC, four textures, four samplers; pushed per draw
     VkDescriptorSetLayoutBinding b[10] = {};
@@ -2610,6 +2648,23 @@ VkImageView VulkanBackend::BindTexture(const State& s, int stage, TexInfo& info,
         palette = static_cast<const uint32_t*>(HostPtr(ResourceDataOf(pal)));
         sig = Hash(palette, 1024, sig);
     }
+    const bool pack_en = pgraph_vk_texpack_enabled();
+    if (pack_en != pack_enabled_last_) {
+        pack_enabled_last_ = pack_en;
+        for (auto& kv : textures_) {
+            Tex& t = kv.second;
+            if (!t.img.image) continue;
+            if (!pack_en) {
+                if (!pgraph_vk_texpack_is_mem(t.sig)) {
+                    t.pack_wait = false;
+                    if (t.pack)
+                        t.sig = 0;
+                }
+            } else if (!t.pack && pgraph_vk_texpack_has(t.sig)) {
+                t.sig = 0;
+            }
+        }
+    }
     uint64_t key = uint64_t(d.data) << 8 | d.format;
     Tex& tx = textures_[key];
     // a bump map (the next stage's texture mode 6 or 7 reads this one): V8U8, its signed bytes decoded
@@ -3651,6 +3706,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     PipeKey k;
     int32_t pull_steps = 0;   // the map pieces' pull: depth steps and slope added to the game's own bias
     float pull_slope = 0.0f;
+    float eye_pull = 0.0f;   // light added over what is drawn: nearer the eye by this share of its distance (below)
     std::memset(&k, 0, sizeof(k));
     k.vs = vkey;
     k.ps = pkey;
@@ -3698,19 +3754,57 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
             const Target* zt = rt ? rt : ds;   // (a depth-only pass: its depth target's scale)
             float zs = zt ? float(zt->img.w) / float(std::max<uint32_t>(zt->gw, 1)) : 1.0f;
             k.zslope = Bits(SimpleState(s, kMSlopeScale)) * std::max(zs, 1.0f);
-            // and three times the game's slope part for light added over what is drawn (blended ONE, ADD, no depth
-            // written, #213): the lava light laid over the cave walls specked at grazing angles, its margin too small
-            // (twice left a few in the Magma and Ice Caverns). Only for that: the terrain's own shadows laid over it
-            // (source alpha over the rest; in Chapter 1 the largest slope part the game sets) and Ryu's shadow (with
-            // #106's pull of its own) reached through Ryu and the edges of rock in front of them at three times, seen
-            // along the floor (#334). Those, and what writes depth (shadow casters), as the game sets it.
-            // NGB_D3D_ZSLOPE_X=<n>: n times instead for the added light (1: as the game sets it; kept within 1..8)
+            // Light added over what is drawn (blended ONE, ADD, no depth written: the lava light on the cave walls, the
+            // ice's glow): the lava light is the walls' own triangles once more, from a second copy of their vertices a
+            // few float steps off the first (by the Magma Lake a steady 0.000017 along one axis), so on the walls facing
+            // one way it lies that far behind them. The game's offset covers it by the depth slope, which is nothing on
+            // a wall square to the view (specks stayed there at any multiple of it, #213) and reaches far on one seen
+            // edge-on: at three times, as it was drawn here, the light of a wall's hidden part came through the floor in
+            // front of it, a red band along the wall's foot and round the block on the ledge, wide at high render scales
+            // (#340). So the slope part is left out for it and the layer is drawn nearer the eye by 1/512 of its
+            // distance instead (more far from the map's origin, below; the matrices further down): that moves its
+            // surface along its own normal, by that share of its plane's distance from the eye, on a wall at any angle.
+            // The terrain's own shadows laid over it (source alpha over the rest) and Ryu's shadow (with #106's pull of
+            // its own) keep the game's offset, and what writes depth (shadow casters): at three times they reached
+            // through Ryu and the edges of rock in front of them (#334).
+            // NGB_D3D_LIGHT_PULL=<share>: another smallest share of the distance (0 to 0.05, else 1/512); 0: the slope
+            // part again, and always for the added light of a vertex program, another projection or depth test, or past
+            // the 1/20 cap: three times the game's (NGB_D3D_ZSLOPE_X=<n>: n times, 1 as the game sets it; within 1..8)
             static const float zslope_x = [] {
                 const char* e = std::getenv("NGB_D3D_ZSLOPE_X");
                 float x = e ? float(std::atof(e)) : 3.0f;
                 return x >= 1.0f && x <= 8.0f ? x : (e ? 1.0f : 3.0f);
             }();
-            if (!k.zwrite && k.blend && k.dst == 1 && k.op == 0x8006) k.zslope *= zslope_x;
+            static const float light_pull = [] {
+                const char* e = std::getenv("NGB_D3D_LIGHT_PULL");
+                char* end = nullptr;
+                float x = e ? std::strtof(e, &end) : 1.0f / 512;
+                return e && end != e && x >= 0.0f && x <= 0.05f ? x : 1.0f / 512;
+            }();
+            if (!k.zwrite && k.blend && k.dst == 1 && k.op == 0x8006) {
+                // (a perspective projection and a test that passes nearer: LESS or LEQUAL. The pull in clip space is
+                // kept at least four float steps at the distance of the object's origin from the eye, which for the
+                // map's pieces, placed by no matrix, is how large the coordinates summed into a vertex's depth are:
+                // the share grows with it past some 400 (with the game's near plane at 0.1), up to 1/20 at about
+                // 11000, beyond which the slope part is used again. Less would be lost in the sum's rounding)
+                const auto& proj = s.transforms[3];
+                const auto& w = s.transforms[256];
+                const auto& vw = s.transforms[2];
+                float ox = w[12] * vw[0] + w[13] * vw[4] + w[14] * vw[8] + w[15] * vw[12];
+                float oy = w[12] * vw[1] + w[13] * vw[5] + w[14] * vw[9] + w[15] * vw[13];
+                float oz = w[12] * vw[2] + w[13] * vw[6] + w[14] * vw[10] + w[15] * vw[14];
+                float far_off = std::sqrt(ox * ox + oy * oy + oz * oz);
+                float steps = far_off * 4.8e-7f;   // four float steps at that size
+                // (the clip-space pull of a share k is |[14]| k / (1 - k))
+                float share = std::max(light_pull, steps / (std::fabs(proj[14]) + steps));
+                if (light_pull > 0 && !prog && !a.pretransformed && proj[11] == 1.0f && proj[15] == 0.0f &&
+                    proj[14] != 0.0f && (k.zfunc == 0x201 || k.zfunc == 0x203) && share <= 0.05f) {
+                    k.zslope = 0;
+                    eye_pull = share;
+                } else {
+                    k.zslope *= zslope_x;
+                }
+            }
         }
         if (SectionPull() > 0 && a.topology == Topology::Triangles && k.zen && k.has_ds) {   // a pull of 0 turns it off
             // by the vertex buffer (its header in the towers' chunk), not the texture: every pass over the same mesh -- the
@@ -3753,7 +3847,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     k.ccw = front == 0x901;              // front faces counter clockwise (in Direct3D's y-down screen)
     k.cullfront = k.cull && cull == front;
     k.fill = s.rs[kRsFillMode];
-    if (spark_quad) { k.cull=0;k.fill=0x1B02;k.zbias=0;k.zslope=0;k.has_ds&=~kDsDynamicBias; }
+    if (spark_quad) { k.cull=0;k.fill=0x1B02;k.zbias=0;k.zslope=0;k.has_ds&=~kDsDynamicBias;eye_pull=0; }
     static bool nocull = std::getenv("NGB_D3D_NOCULL") != nullptr;    // debugging
     static bool nodepth = std::getenv("NGB_D3D_NODEPTH") != nullptr;  // debugging
     static bool cullinv = std::getenv("NGB_D3D_CULLINV") != nullptr;  // debugging: the other side
@@ -4394,7 +4488,13 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     if (!prog && !a.pretransformed) {
         float wv[16], wvp[16], full[16];
         MatMul(s.transforms[256].data(), s.transforms[2].data(), wv);
-        MatMul(wv, s.transforms[3].data(), wvp);
+        // light added over what is drawn, nearer the eye (the pipeline's depth offset, above): the view scaled towards
+        // the eye by 1 - pull lands on the same pixels with only the projection's depth term divided by it, so that
+        // term alone changes and the layer's x, y and w stay bit for bit what they are without it
+        float proj[16];
+        std::memcpy(proj, s.transforms[3].data(), sizeof(proj));
+        if (eye_pull > 0) proj[14] /= 1.0f - eye_pull;
+        MatMul(wv, proj, wvp);
         const auto& v = s.viewport;
         float sx = float(v.w) / gw, sy = float(v.h) / gh;
         // half a console pixel right and down: its pixel centres are whole coordinates (gpu/shaders.cpp)
@@ -4415,7 +4515,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
                 Transpose(nm, c.wvbn[m]);
             }
             float pvm[16];
-            MatMul(s.transforms[3].data(), vpm, pvm);
+            MatMul(proj, vpm, pvm);
             Transpose(pvm, c.pv);
         }
         for (int t = 0; t < 4; t++) Transpose(s.transforms[16 + size_t(t)].data(), c.tm[t]);

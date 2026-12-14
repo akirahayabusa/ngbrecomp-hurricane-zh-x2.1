@@ -327,3 +327,8 @@ cat	Controls	按键	P
 	Right Stick Aims the Bow	右摇杆瞄准弓箭	P
 	Aiming a bow in first person, the mouse turns the aim directly, at Camera Sensitivity. Off: only the keys aim.	架弓瞄准时用鼠标直接瞄准，速度按镜头灵敏度。关：只用按键	P
 	Aiming a bow in first person, the right stick aims too. Off: only the left stick aims.	架弓瞄准时右摇杆也能瞄准。关：只用左摇杆	P
+# --- 1.1.5-1.1.7 (Instant Charge, Texture Packs)
+	Instant Charge	瞬间蓄力	E
+	Ultimate Techniques charge at once, to the strongest the weapon has. For this session only.	绝技立即蓄满，达到武器的最高等级。仅本次有效	E
+	Texture Packs	材质包	E
+	Uses custom textures from the textures folder. Off: the game's original textures.	使用textures文件夹里的自制材质。关：使用游戏原本的材质	E
