@@ -609,8 +609,13 @@ static uint32_t mon_text(int v)
         nv2a_display_short_name(v - 1, name, sizeof name);
         if (*name)
             snprintf(text, sizeof text, "%d: %s", v, name);
-        else
-            snprintf(text, sizeof text, "%d (unplugged)", v);
+        else {   /* (Hurricane x2.1: in Chinese, in the game's encoding, while the text is) */
+            const NgbZhText *z = ngb_zh_on() ? ngb_zh_find("", "(unplugged)") : NULL;
+            if (z && z->sjis && !z->new_glyphs)
+                snprintf(text, sizeof text, "%d%s", v, z->sjis);
+            else
+                snprintf(text, sizeof text, "%d (unplugged)", v);
+        }
         if (strcmp(text, shown[v])) {
             snprintf(shown[v], sizeof shown[v], "%s", text);
             uint32_t str = guest_string(text), e = s_mon_entry + 12 * (uint32_t)v;

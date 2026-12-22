@@ -274,6 +274,8 @@ static void value_text(int row, char *out, size_t n)
             snprintf(out, n, "Auto");
         else if (*name)
             snprintf(out, n, "%d: %s", v, name);
+        else if (ngb_zh("(unplugged)"))           /* (Hurricane x2.1: in Chinese, the number before it) */
+            snprintf(out, n, "%d%s", v, ngb_zh("(unplugged)"));
         else
             snprintf(out, n, "%d (unplugged)", v);
         break;
@@ -2148,6 +2150,8 @@ strip_done:
                 if (!strcmp(val + n - 3, "..."))
                     n -= 3;
                 if (n) n--;
+                while (n && ((unsigned char)val[n] & 0xC0) == 0x80)   /* (Hurricane: not inside a UTF-8 character) */
+                    n--;
                 while (n && (val[n - 1] == ' ' || val[n - 1] == '.'))
                     n--;
                 if (n > sizeof val - 4)

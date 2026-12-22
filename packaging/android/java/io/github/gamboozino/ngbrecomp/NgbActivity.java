@@ -442,7 +442,7 @@ public class NgbActivity extends SDLActivity {
         deleteTree(bak);
         final int n = files;
         runOnUiThread(() -> {
-            Toast.makeText(this, "Imported " + n + " save files. Restarting...", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "已导入 " + n + " 个存档文件，正在重启… / Imported " + n + " save files. Restarting...", Toast.LENGTH_LONG).show();
             relaunch("main", new byte[0]);
         });
     }
@@ -480,7 +480,7 @@ public class NgbActivity extends SDLActivity {
                     while ((n = zis.read(buf)) > 0) {
                         total += n;
                         if (total > MAX_IMPORT_BYTES)
-                            throw new IOException("Archive too large to be save data.");
+                            throw new IOException("压缩包太大，不像是存档 / Archive too large to be save data.");
                         fos.write(buf, 0, n);
                     }
                 }
@@ -556,7 +556,7 @@ public class NgbActivity extends SDLActivity {
                         while ((n = is.read(buf)) > 0) {
                             total[0] += n;
                             if (total[0] > MAX_IMPORT_BYTES)
-                                throw new IOException("Folder too large to be save data.");
+                                throw new IOException("文件夹太大，不像是存档 / Folder too large to be save data.");
                             fos.write(buf, 0, n);
                         }
                     }

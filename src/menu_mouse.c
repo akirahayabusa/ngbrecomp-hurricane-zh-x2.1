@@ -187,6 +187,17 @@ void ngb_menu_text_cut(uint32_t st, float max)
     char *to = (char *)XBOX_PTR(kept[k].va);
     do {
         if (n) n--;
+        {   /* Hurricane x2.1: its Chinese is Shift-JIS, two bytes a character -- not cut through one */
+            size_t i = 0;
+            while (i < n) {
+                unsigned char c = (unsigned char)from[i];
+                size_t step = (c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC) ? 2 : 1;
+                if (i + step > n)
+                    break;
+                i += step;
+            }
+            n = i;
+        }
         while (n && (from[n - 1] == ' ' || from[n - 1] == '.'))   /* (no space before the dots, nor more than three) */
             n--;
         memcpy(to, from, n);

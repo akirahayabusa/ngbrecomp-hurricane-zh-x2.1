@@ -161,7 +161,8 @@ def art_category(text):
 
 
 ARTS = [('Settings', None), ('GRAPHICS SETTINGS', '图形设置'), ('DISPLAY SETTINGS', '显示设置'),
-        ('SOUND SETTINGS', '音效设置'), ('GAMEPLAY', '玩法'), ('CHEATS', '作弊'), ('CONTROLS', '按键设置'), ('EXIT', '返回')]
+        ('SOUND SETTINGS', '音效设置'), ('GAMEPLAY', '玩法'), ('CHEATS', '作弊'), ('CONTROLS', '按键设置'), ('EXIT', '返回'),
+        ('SAVES', '存档')]   # (1.2.3: Android's Saves category, #352)
 
 
 # ------------------------------------------------------------------ the font
