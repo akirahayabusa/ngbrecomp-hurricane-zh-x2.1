@@ -662,7 +662,9 @@ static void pc_menu_init(void)
         MEM32(e) = id;
         MEM32(e + 4) = str;           /* English */
         MEM32(e + 8) = str;           /* and in the Japanese text too */
-        if (i < add)                  /* Hurricane x2.1: there its Chinese (src/hurricane_zh.c) */
+        /* Hurricane x2.1: there its Chinese (src/hurricane_zh.c); the Monitor row's Auto too (1.2.3: its entry is
+         * never written again, the displays' are -- their names, English) */
+        if (i < add || i == add + ASPECT_COUNT * 8)
             ngb_zh_engine_text(e + 4, e + 8, text);
     }
     MEM32(0x436240 + 2 * 4) = tab;
