@@ -14,10 +14,19 @@
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 34 Skip Any Cutscene */
+#include "ingame_menu.h"   /* 34 Skip Any Cutscene */
 void ngb_responsive_event_start(void);   /* src/responsive.c */
 void ngb_responsive_paused(void);
 int ngb_responsive_cutscene(void);
+
+/* An event playing (an in-game cutscene among them): this loop steps one while its state (0x8D3A50) is not 0, holding
+ * still only for the game's own pause (0xDB9AD5). The quick menu (src/quick_select.c) is not play then: its pause
+ * suspends the gameplay and not this, so a cutscene went on under it with Ryu frozen (moved, as in a T-pose, once the
+ * menu closed). */
+int ngb_event_playing(void)
+{
+    return MEM16(0x8D3A50) != 0;
+}
 
 /**
  * sub_001DBEE0

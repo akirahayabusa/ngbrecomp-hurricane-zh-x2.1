@@ -9,6 +9,7 @@
  */
 #include <errno.h>
 #include <jni.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -207,3 +208,36 @@ int ngb_android_missing_card(const char *where)
     int hit = ask("NGB Hurricane x2.1", msg, b, 3);
     return hit == 0 ? 1 : hit == 1 ? 0 : -1;
 }
+
+/* Installed files failed the startup check (install.c): 0 install again, 1 continue anyway, -1 quit */
+int ngb_android_damaged_files(const char *detail)
+{
+    char msg[2400];
+    snprintf(msg, sizeof msg, "已安装的游戏文件有缺失或损坏（%s），可能导致崩溃或黑屏。"
+             "请用完整无误的 vb-zh-x2.1 镜像重新安装（存档与设置会保留），或仍然继续。\n\n"
+             "Some installed game files are missing or damaged (%s). "
+             "This can cause crashes or black screens. Reinstall from a clean vb-zh-x2.1 disc image "
+             "(your saves and settings are kept), or continue anyway.", detail, detail);
+    static const char *b[] = { "重新安装 / Install again", "仍然继续 / Continue anyway", "退出 / Quit" };
+    int hit = ask("NGB Hurricane x2.1", msg, b, 3);
+    return hit == 0 ? 0 : hit == 1 ? 1 : -1;
+}
+
+/* Called from RECOMP SETTINGS > Saves (guest vCPU thread): run JNI on a
+ * fresh detached thread so the guest thread is never attached to the JVM. */
+static void *save_action_thread(void *arg)
+{
+    const char *method = arg;
+    activity_call(method, "()V");
+    return NULL;
+}
+
+static void launch_save_action(const char *method)
+{
+    pthread_t t;
+    if (pthread_create(&t, NULL, save_action_thread, (void *)method) == 0)
+        pthread_detach(t);
+}
+
+void ngb_android_import_saves(void) { launch_save_action("importSaves"); }
+void ngb_android_export_saves(void) { launch_save_action("exportSaves"); }

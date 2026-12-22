@@ -430,8 +430,10 @@ same process (Steam and the like see one game running throughout), skips the int
 presses Start at the title; the window closes and opens again on the way.
 
 F11 or Alt+Enter toggles fullscreen and
-F10 the FPS counter (frames per second, average and worst frame time over the last half
-second). Compiled shaders are kept in `~/.cache/NinjaGaidenBlack/shaders` (the new renderer's in its
+F10 the FPS counter (frames per second and average frame time over the last half second, the worst
+too in the log; with Frame Rate or Frame Interpolation making pictures between, the pictures shown and
+the game's own frames after them, "165 FPS (60)").
+Compiled shaders are kept in `~/.cache/NinjaGaidenBlack/shaders` (the new renderer's in its
 `d3d` folder: how each shader is made, its SPIR-V and the pipelines), and all of them are made
 again in the background at the next start, before the game needs them; a seed shipped with every
 package (`packaging/d3d-seed.bin`, recorded over chapters 1 to 13, the Missions and the attract demo; the
@@ -630,6 +632,35 @@ second one, 2x one between frames; under 120 Hz none. The frame's own picture is
 shown in turn by a pacer thread (present_sdl.c), which costs up to a frame less one picture's share of
 latency. `NGB_INTERP_LOG=1` logs the pairing, `NGB_INTERP_T=1.0` draws each replay as the frame was (a test:
 the two pictures must be the same).
+
+Display > Frame Rate (experimental; setting 65, `frame_rate` in settings.ini: 0 60 FPS, 1 120 FPS (Fixed), 2 Variable
+(VFR); `NGB_NATIVE=n` over it) runs the game's own renderer more than once a tick (`src/native_fps.c`), with or without
+the Multithreaded Renderer; it and Frame Interpolation turn each other off. The game's objects put their matrices in a
+table (0x957100, 64 bytes each, the count at 0x977108) and themselves in render lists, which sub_00308CE0 walks and
+sub_00308AA0 empties. Before they are emptied the lists are walked again for each extra picture, with the table's
+matrices and the camera's put part of the way from the last tick to this one (t under 1) or on past it (t over 1). The
+last walk is the game's own, as it frees the HUD's sprites; the table is put back after it.
+
+The table has no names, so its matrices are paired with the last tick's by their order, a part also by its place next to
+the part before it (in a somersault every part is far from where it was). They are blended along straight lines, which
+keeps joints together, over 60 degrees along the arc; a body with a part that turned over 120 degrees (a landing) is not
+blended. The normals have a matrix of their own that only turns, or highlights would go white. Ryu's cloth, moved on the
+CPU, has its vertices blended, and the shadow its matrices. Past the tick, the camera reads the stick or mouse
+again just before the picture is drawn. A camera cut gets no pictures between.
+
+120 FPS (Fixed) shows the tick's own picture at once and one at t = 1.5 half a tick later. Variable shows as many as the
+display does, up to 240, whole number a tick or not (165 Hz: two for one, three for the next), or 120 a second with VFR
+FPS Limit (setting 66, `vfr_fps_limit`: 0 Match Refresh, 1 120 FPS; `NGB_VFR_CAP=<fps>` over it); from 70 Hz up.
+src/d3d/gpu/vfr_pace.h puts the pictures on a grid of the display's period and gives each its t by its place in the
+tick's window, 0.7 of a tick ahead (`NGB_VFR_AHEAD=0..1`), so a tick is there whole about 5 ms after it could be. The
+grid never follows the time measured between presents. Pictures there is no time for are left out, or made for each second
+(third...) slot only, or none, and the rest tried again after 5 s, then 10, up to a minute.
+
+Each extra picture has render targets of its own, so motion blur steps once a tick in each; what the game draws once
+(the shadow's picture, the screen copied as an item's box opens) is read from whichever picture drew it last.
+`NGB_NATIVE_LOG=1` logs the pairing and the times every 300 ticks, `NGB_NATIVE_T=<t>` fixes t at 120 FPS (a test),
+`NGB_FRAME_RATE_REPLAY=1` makes the pictures as 1.2.0 did, by Frame Interpolation's replay (`NGB_INTERP=4` is its
+Variable); `tests/vfr_pace_test.cpp` runs the pacing alone.
 
 Display > Keep 60 FPS (setting 58, `keep_60fps` in settings.ini, off by default; `src/keep_60fps.c`, #193). The
 game's logic runs in ticks of 1/60 s, sub_0030C9D0 running MEM32(0xD21E70) of them a frame. A few scenes ask for

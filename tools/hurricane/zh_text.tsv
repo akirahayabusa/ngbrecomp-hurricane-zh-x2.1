@@ -332,3 +332,22 @@ cat	Controls	按键	P
 	Ultimate Techniques charge at once, to the strongest the weapon has. For this session only.	绝技立即蓄满，达到武器的最高等级。仅本次有效	E
 	Texture Packs	材质包	E
 	Uses custom textures from the textures folder. Off: the game's original textures.	使用textures文件夹里的自制材质。关：使用游戏原本的材质	E
+# --- 1.1.8-1.2.3 (Frame Rate, VFR FPS Limit, Monitor, Saves; Skip Death Screen help reworded)
+	Frame Rate	帧率	E
+	Experimental. Above the game's 60. 120 FPS: on 120 Hz and up. Variable: the display's rate, from 70 Hz.	实验性功能。高于游戏原本的60帧。120 FPS：用于120Hz及以上的显示器。可变：跟随显示器的刷新率，70Hz起	E
+	Variable	可变	E
+	Match Refresh	跟随刷新率	E
+	VFR FPS Limit	可变帧率上限	E
+	The most pictures a second with Frame Rate on Variable.	帧率设为可变时的帧率上限	E
+	Monitor	显示器	E
+	The display the game goes to. Auto: the desktop chooses. On Wayland, Fullscreen and Borderless only.	游戏显示在哪个显示器上。自动：由系统决定。Wayland下只适用于全屏与无边框	E
+	Saves	存档	E
+	Import or export your game saves.	导入或导出游戏存档	E
+	Import	导入	E
+	Import saves from a .zip archive or folder (restarts the game).	从.zip压缩包或文件夹导入存档（会重新启动游戏）	E
+	Export	导出	E
+	Export your saves to a .zip archive.	把存档导出为.zip压缩包	E
+	After dying, Continue is chosen at once and the stage starts again.	死后立即选择继续，从本关重新开始	E
+	%d (unplugged)	%d（未连接）	P
+	Variable (VFR)	可变（VFR）	P
+	120 FPS (Fixed)	120 FPS（固定）	P

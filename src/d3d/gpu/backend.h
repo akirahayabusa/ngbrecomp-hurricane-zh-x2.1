@@ -30,7 +30,9 @@ struct Peek {
 // The quick menu as the frame is presented (src/quick_ui.c draws it on the CPU)
 struct QuickPeek {
     int percent = 0;           // its size, 0 off
-    int frozen = 0;            // the game paused behind it: its background effect
+    float blur = 0;            // how much of its background effect (the game paused behind it) is shown, 0 to 1
+    float shift = 0;           // how far below its place it is drawn as it slides in or out, 1 to 0
+    bool held = false;         // held through a weapon's load: the game's picture of it already has the background
     std::vector<uint32_t> layer;   // NGB_QUICK_WIDTH x NGB_QUICK_HEIGHT, empty when it is closed
     bool fps = false;              // the frame counter shown (src/fps_text.c)
     std::vector<uint32_t> fps_px;  // its picture when it changed this frame (kFpsWidth x kFpsHeight), else empty
@@ -92,8 +94,10 @@ public:
     virtual void SetReplay(bool) {}
     virtual void ReplaySkipped() {}   // a frame drawn without its replay (its targets fall behind)
     virtual void ReplayShowAt(int64_t /*at_us*/) {}   // the next replay's picture shown then (0 at once)
-    virtual void ReplayIndex(int) {}   // which of the frame's replays (1-3) the next is: each its own render targets
+    virtual void ReplayIndex(int) {}   // which of the frame's replays (1-4) the next is: each its own render targets
     virtual void Pictures(int) {}      // pictures a frame now (the game's and its replays')
+    // this frame's count, and the most a frame has now: the targets of those between follow the game's
+    virtual void ReplaysMade(int, int /*most*/) {}
     // while set, each frame's own picture is held after its present until ShowHeld (when to show it, the
     // presenter's microsecond clock; 0 at once)
     virtual void SetHold(bool) {}
@@ -101,6 +105,30 @@ public:
     // the held picture now and `again` more times, step_us apart: a frame without in-between pictures (a menu,
     // a cut) still shown at the display's rate, which on a variable-refresh display otherwise jumps (it flickers)
     virtual void ShowHeldRepeated(int /*again*/, int64_t /*step_us*/) { ShowHeld(0); }
+    // the held picture at each of n times (none: not shown at all, its replays were)
+    virtual void ShowHeldAt(const int64_t* /*at_us*/, int /*n*/) { ShowHeld(0); }
+    // pictures between the ticks by the title's own drawing (src/native_fps.c), each step in order with the draws:
+    enum NativeStep {
+        kNativeHold,     // v0 1: each picture held for kNativeShow; 0 off again
+        kNativeShow,     // the held picture shown at each of the times given (none: at once)
+        kNativeExtra,    // what follows is extra picture v0 (1-4), shown at v1: a replay, with targets of its own
+        kNativeEnd,      // the tick is over: v0 extra pictures made, v1 the most a tick has now (-1: none could be)
+        kNativeWalk,     // v0 1: the walk of the tick's render lists begins, 0 it is done (what was drawn outside it, the
+                         // shadow's picture, is drawn once a tick: the extra pictures read the title's)
+    };
+    virtual void Native(int step, const int64_t* v, int n) {
+        switch (step) {
+            case kNativeHold: SetHold(v[0] != 0); if (!v[0]) ReplaySkipped(); break;
+            case kNativeShow: if (n) ShowHeldAt(v, n); else ShowHeld(0); break;
+            case kNativeExtra: ReplayShowAt(v[1]); ReplayIndex(int(v[0])); SetReplay(true); break;
+            case kNativeEnd: NativeTick(); SetReplay(false); ReplayShowAt(0); if (v[1] < 0) ReplaySkipped(); else ReplaysMade(int(v[0]), int(v[1])); break;
+            case kNativeWalk: NativeWalk(v[0] != 0); break;
+        }
+    }
+    virtual void NativeWalk(bool) {}
+    virtual void NativeTick() {}                    // the title's Swap: the tick is over
+    virtual void NativeMid() {}                     // the next Present is not the title's frame's end (FrameWait)
+    virtual int64_t NativeCost() { return 0; }      // what the last extra picture took on a thread of the renderer's own, us
 
 private:
     uint32_t fence_ = 0;
@@ -113,12 +141,16 @@ inline bool g_init_retry = false;
 std::unique_ptr<Backend> CreateThreadedBackend(std::unique_ptr<Backend> inner);
 // Frame interpolation (Graphics > Frame Interpolation, NGB_INTERP): wanted or not, read by the recording at each
 // frame's end (src/d3d/hle.cpp sets it at each Swap)
-extern std::atomic<int> g_interp;   // 0 off, 1 Full Rate, 2 Half Rate, 3 2x
+extern std::atomic<int> g_interp;   // 0 off, 1 Full Rate, 2 Half Rate, 3 2x (Frame Rate's 120 FPS too), 4 Frame Rate's Variable (vfr_pace.h)
+extern std::atomic<int> g_vfr_cap;  // VFR FPS Limit: the most pictures a second with Variable, 0 the display's
 
 // perf diagnostic: the title's thread recording for the render thread, and waiting on it
 inline std::atomic<uint64_t> g_perf_capture_ns{0}, g_perf_wait_ns{0}, g_perf_waits{0};
 inline std::atomic<uint64_t> g_perf_wait_kind_ns[6];  // read-back, resource, fence, flush, copy, next frame
 inline std::atomic<uint64_t> g_perf_sync_late{0}, g_perf_sync_block{0};  // read-backs the title waited for, by cause
+
+// vertices a draw from a buffer of ours reads (src/d3d/hle.cpp NativeVertices), 0 as many as it draws
+inline uint32_t g_up_vertices = 0;
 
 // F3: save the next frame, every draw and target, under diag::CaptureDir
 inline std::atomic<bool> g_capture{false};

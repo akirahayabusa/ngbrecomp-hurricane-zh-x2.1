@@ -30,6 +30,8 @@ typedef struct NgbSettings {
     int show_hud;           /* the in-play HUD (src/hud.c, #80) */
     int hud_style;          /* Display > HUD Style: 0 as the game draws it, 1 Compact (src/d3d/vk/backend.cpp, #121) */
     int talisman;           /* Gameplay > Talisman of Rebirth: 1 used as Ryu dies (the game's), 0 never (src/cheats.c) */
+    int frame_rate;         /* Display > Frame Rate: 0 60 FPS, 1 120 FPS (Fixed), 2 Variable (VFR); excludes frame_interp */
+    int vfr_fps_limit;      /* Display > VFR FPS Limit: 0 Match Refresh, 1 120 FPS */
     int frame_interp;       /* Graphics > Frame Interpolation (src/d3d/gpu/threaded.cpp, #226): 0 off, 1 Full Rate, 2 Half Rate, 3 2x */
     int text_language;      /* settings.ini text_language (no menu, #236): 0 auto (the system's language), 1 English, 2 Japanese */
     int bow_crosshair;      /* Gameplay > Bow Crosshair: a dot in the middle while aiming a bow in first person (src/camera.c, #228) */
@@ -53,6 +55,7 @@ typedef struct NgbSettings {
     int audio_output;       /* 0 auto (5.1 on a 5.1 or 7.1 device), 1 stereo, 2 5.1 (src/audio/dsound_hle.cpp) */
     int smooth_glow;        /* Bloom: 2 On (#248, #270), 3 Off (src/d3d/vk/glow_options.h; 0 Original and 1 Reduced by NGB_BLOOM only) */
     int texture_packs;      /* Graphics > Texture Packs: 1 On, 0 Off (#344) */
+    int monitor;            /* Display > Monitor: 0 Auto (where the desktop puts the window), n the n-th display (#197) */
     int detail_under_load;  /* the game's own detail lowering when the GPU looks busy (src/d3d/d3d.c, #50, #114) */
     int render_thread;      /* Multithreaded Renderer: drawing on a thread of its own (src/d3d/gpu/threaded.cpp) */
     int essence_charging;   /* Gameplay > Essence-Only Charging (src/ut_charge.c, #120) */

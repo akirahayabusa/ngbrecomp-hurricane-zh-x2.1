@@ -16,6 +16,8 @@
 
 #define _GNU_SOURCE   /* FNM_CASEFOLD */
 #include "kernel.h"
+#include "platform/vcpu.h"
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -35,6 +37,39 @@ void (*xbox_GuestDmaWriteHook)(void *host, size_t len);
 /* Called for every read the title makes, with the host path of the file
  * (NULL if unknown); a front end uses it to see a movie playing. */
 void (*xbox_FileReadHook)(const char *host_path, uint64_t offset, size_t len);
+
+/* While the drive works the virtual CPU goes to the other guest threads, as on the Xbox, whose drive writes to memory
+ * by itself: held through a read, a hard drive's seek kept the GPU's interrupts and the whole game waiting (#364).
+ * They run meanwhile, so the bytes come into a buffer of the runtime's and are copied once the CPU is back: in the
+ * title's own, the GPU's dirty tracking could write-protect a page again under the read, which then fails. */
+#if XBOX_HAS_VCPU
+#define DRIVE_BEGIN() vcpu_block_begin()
+#define DRIVE_END()   vcpu_block_end()
+#else
+#define DRIVE_BEGIN() ((void)0)
+#define DRIVE_END()   ((void)0)
+#endif
+
+/* The buffer for a read of n bytes, freed by the caller; NULL: read into the title's own, holding the CPU. Only a read
+ * at a given place: one at the file's position moves it, and another thread's on the same handle must not come between.
+ * With it a handle of the read's own (closed by the caller): another thread may close the title's meanwhile, and the
+ * next file opened be given its number. */
+static void *drive_buffer(HANDLE file, ULONG n, PLARGE_INTEGER at, HANDLE *held)
+{
+    *held = NULL;
+#if XBOX_HAS_VCPU
+    if (n && at && at->QuadPart >= 0 && vcpu_self()) {
+        void *own = malloc(n);
+        if (own && DuplicateHandle(GetCurrentProcess(), file, GetCurrentProcess(), held, 0, FALSE, DUPLICATE_SAME_ACCESS))
+            return own;
+        free(own);
+        *held = NULL;
+    }
+#else
+    (void)file; (void)n; (void)at;
+#endif
+    return NULL;
+}
 
 /* Get the ANSI path from OBJECT_ATTRIBUTES (platform-independent). */
 static const char* get_xbox_path(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes)
@@ -203,11 +238,15 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     }
 
     if (CreateOptions & XBOX_FILE_DIRECTORY_FILE) {
+        DRIVE_BEGIN();
         if (CreateDisposition == XBOX_FILE_CREATE || CreateDisposition == XBOX_FILE_OPEN_IF)
             CreateDirectoryW(win_path, NULL);
         h = CreateFileW(win_path, xbox_access_to_win32(DesiredAccess),
             xbox_share_to_win32(ShareAccess), NULL, OPEN_EXISTING,
             FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        DWORD open_err = GetLastError();
+        DRIVE_END();
+        SetLastError(open_err);
     } else {
         /* XBOX_FILE_NO_INTERMEDIATE_BUFFERING is not passed on as
          * FILE_FLAG_NO_BUFFERING (the POSIX backend ignores it too): Windows
@@ -224,9 +263,13 @@ NTSTATUS __stdcall xbox_NtCreateFile(
             !(DesiredAccess & (XBOX_DELETE | XBOX_FILE_WRITE_ATTRIBUTES)) &&   /* (a delete or rename: the file's own) */
             xbox_mod_path(win_path, win_path, MAX_PATH))
             fprintf(stderr, "  [MODS] %S\n", win_path);
+        DRIVE_BEGIN();
         h = CreateFileW(win_path, xbox_access_to_win32(DesiredAccess),
             xbox_share_to_win32(ShareAccess), NULL,
             xbox_disposition_to_win32(CreateDisposition), flags_and_attrs, NULL);
+        DWORD open_err = GetLastError();
+        DRIVE_END();
+        SetLastError(open_err);
     }
 
     if (h == INVALID_HANDLE_VALUE) {
@@ -291,14 +334,29 @@ NTSTATUS __stdcall xbox_NtReadFile(
             SetFilePointerEx(FileHandle, zero, &at, FILE_CURRENT);
         xbox_FileReadHook(n && n < sizeof path ? path : NULL, (uint64_t)at.QuadPart, Length);
     }
-    if (xbox_GuestDmaWriteHook)
+    HANDLE held;
+    void *own = drive_buffer(FileHandle, Length, ByteOffset, &held);
+    if (!own && xbox_GuestDmaWriteHook)
         xbox_GuestDmaWriteHook(Buffer, Length);
 
     if (ByteOffset && ByteOffset->QuadPart >= 0) {
         memset(&ov, 0, sizeof(ov));
         ov.Offset = ByteOffset->LowPart;
         ov.OffsetHigh = ByteOffset->HighPart;
-        result = ReadFile(FileHandle, Buffer, Length, &bytes_read, &ov);
+        if (own) DRIVE_BEGIN();
+        result = ReadFile(own ? held : FileHandle, own ? own : Buffer, Length, &bytes_read, &ov);
+        DWORD read_err = GetLastError();
+        if (own) {
+            DRIVE_END();
+            if (bytes_read) {
+                if (xbox_GuestDmaWriteHook)
+                    xbox_GuestDmaWriteHook(Buffer, bytes_read);
+                memcpy(Buffer, own, bytes_read);
+            }
+            free(own);
+            CloseHandle(held);
+        }
+        SetLastError(read_err);
     } else {
         result = ReadFile(FileHandle, Buffer, Length, &bytes_read, NULL);
     }
@@ -926,19 +984,27 @@ NTSTATUS __stdcall xbox_NtCreateFile(
     if (CreateOptions & XBOX_FILE_DIRECTORY_FILE) {
         /* Made only when it is not there: the title opens its cache folder before each read of it (#239),
          * and a mkdir on Android's shared storage is a trip to its storage service. */
+        DRIVE_BEGIN();
         fd = open(host_path, O_RDONLY | O_DIRECTORY);
         if (fd < 0 && errno == ENOENT &&
             (CreateDisposition == XBOX_FILE_CREATE || CreateDisposition == XBOX_FILE_OPEN_IF)) {
             mkdir(host_path, 0755);   /* EEXIST is fine */
             fd = open(host_path, O_RDONLY | O_DIRECTORY);
         }
+        int open_err = errno;
+        DRIVE_END();
+        errno = open_err;
     } else {
         /* an existing file opened only to read: a mod in its place (#179, kernel_path.c) */
         if (CreateDisposition == XBOX_FILE_OPEN && !(posix_open_flags(DesiredAccess, CreateDisposition) & O_RDWR) &&
             !(DesiredAccess & (XBOX_DELETE | XBOX_FILE_WRITE_ATTRIBUTES)) &&   /* (a delete or rename: the file's own) */
             xbox_mod_path(host_path, host_path, MAX_PATH))
             fprintf(stderr, "  [MODS] %s\n", host_path);
+        DRIVE_BEGIN();
         fd = open(host_path, posix_open_flags(DesiredAccess, CreateDisposition), 0644);
+        int open_err = errno;
+        DRIVE_END();
+        errno = open_err;
     }
 
     if (fd < 0) {
@@ -983,14 +1049,20 @@ NTSTATUS __stdcall xbox_NtReadFile(
 
     /* A syscall does not fault on a write-protected page, it fails: let a
      * tracker of guest memory (the GPU's dirty pages) unprotect it first. */
-    if (xbox_GuestDmaWriteHook)
+    HANDLE held;
+    void *own = drive_buffer(FileHandle, Length, ByteOffset, &held);
+    char *to = own ? own : Buffer;
+    if (!own && xbox_GuestDmaWriteHook)
         xbox_GuestDmaWriteHook(Buffer, Length);
     /* All that was asked, up to the file's end: a read may stop short (Android's FUSE storage, SD cards) or be
      * interrupted by a signal, and the title took a failed or short read of its disc as a dirty disc (#237). */
     ssize_t n = 0;
     int err = 0;
+    off_t was = own ? lseek(fd, 0, SEEK_CUR) : 0;
+    if (own)
+        DRIVE_BEGIN();
     while ((size_t)n < Length) {
-        ssize_t r = pread(fd, (char *)Buffer + n, Length - (size_t)n, at + n);
+        ssize_t r = pread(fd, to + n, Length - (size_t)n, at + n);
         if (r < 0) {
             if (errno == EINTR || errno == EAGAIN)
                 continue;
@@ -1001,13 +1073,27 @@ NTSTATUS __stdcall xbox_NtReadFile(
             break;
         n += r;
     }
+    if (own) {
+        DRIVE_END();
+        if (n > 0) {
+            if (xbox_GuestDmaWriteHook)
+                xbox_GuestDmaWriteHook(Buffer, (size_t)n);
+            memcpy(Buffer, own, (size_t)n);
+        }
+        free(own);
+    }
+    /* The position past what was read, as read() leaves it -- not if another thread moved it during the read: its own
+     * next read goes on from there. */
+    if ((n > 0 || !err) && (!own || lseek(fd, 0, SEEK_CUR) == was))
+        lseek(fd, at + n, SEEK_SET);
+    if (own)
+        CloseHandle(held);
     if (err && n == 0) {
         fprintf(stderr, "[FILE] read of %u at %lld failed: errno %d\n", (unsigned)Length, (long long)at, err);
         IoStatusBlock->Status = STATUS_UNSUCCESSFUL;
         IoStatusBlock->Information = 0;
         return STATUS_UNSUCCESSFUL;
     }
-    lseek(fd, at + n, SEEK_SET);   /* the position past what was read, as read() leaves it */
 
     IoStatusBlock->Information = (ULONG_PTR)n;
     if (n == 0 && Length > 0) {

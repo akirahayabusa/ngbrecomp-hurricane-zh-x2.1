@@ -39,15 +39,15 @@
 #include "xbox_memory_layout.h"   /* xbox_HeapAlloc: guest memory */
 #include "port.h"
 #include "hurricane_zh.h"
+#include "menu_mouse.h"
 #include "launcher.h"                 /* ngb_vsync_name, ngb_vsync_step */
-
-/* Settings, from src/ingame_menu.c: 0 render scale (1-8), 1 smooth
- * texture filtering, 2 shadow map scale (1, 2, 4, 8), 3 fullscreen,
- * 4 V-Sync, 5 the FPS counter, 6 the window size, 7 the aspect ratio. */
-int ngb_pc_setting(int which);
-void ngb_pc_set_setting(int which, int value);
-int ngb_settings_size_count(int aspect);   /* src/launcher.c */
-void ngb_settings_size_at(int aspect, int i, int *w, int *h);
+#include "ingame_menu.h"
+#include "pause_tab.h"
+#include "pc_menu.h"
+/* xboxrecomp nv2a_window.h (not on this target's include path): the displays, for the Monitor row (#197) */
+int nv2a_display_count(void);
+void nv2a_display_name(int i, char *out, size_t n);
+void nv2a_display_short_name(int i, char *out, size_t n);
 
 #define MENU_STATE 0xDA41D0       /* the Options menu: page, row, ... */
 #define PAGE_GFX   10             /* ours: Graphics, Display, Sound, Gameplay, Cheats, Controls */
@@ -56,9 +56,18 @@ void ngb_settings_size_at(int aspect, int i, int *w, int *h);
 #define PAGE_GAME  13             /* Gameplay: the optional changes to play (the Quick Menu) */
 #define PAGE_CHEAT 14
 #define PAGE_CTRL  15             /* Controls: the bindings' panel (src/pause_tab.c) over it */
+#ifdef __ANDROID__
+#define PAGE_SAVES 16             /* Saves: Import / Export (src/android_install.c) */
+#define N_OURS     7
+#else
 #define N_OURS     6
+#endif
 #define DEF_ACTION 17             /* our pages' Default Settings: the page's settings as at the first start */
 #define LOCK_ACTION 18            /* Cheats' Lock Cheats: every cheat off, the cheats hidden again; the page left */
+#ifdef __ANDROID__
+#define SAVE_IMPORT_ACTION 19
+#define SAVE_EXPORT_ACTION 20
+#endif
 #define PC_CLOSER  8              /* a page of more than seven rows: closer, clear of the information line */
 
 enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
@@ -78,6 +87,9 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_GPUDRV,                              /* Graphics' GPU Driver (Android, setting 35: src/android_gpu.c) */
        ROW_INSTANT,                             /* Cheats' Instant Charge (setting 40, #52) */
        ROW_TEXPACK,                             /* Graphics' Texture Packs (setting 63, #344) */
+       ROW_SAVE_IMPORT, ROW_SAVE_EXPORT,        /* Android Saves: Import, Export (#352) */
+       ROW_MONITOR,                             /* Display's Monitor (setting 64, #197) */
+       ROW_FRAMERATE, ROW_VFRLIMIT,             /* Display's Frame Rate, VFR FPS Limit (settings 65, 66) */
        ROW_KINDS   /* (the tables indexed by a row kind have one entry each: checked where they are) */
 };
 #define IS_VOL_ROW(k) ((k) >= ROW_MUSICVOL && (k) <= ROW_VOICEVOL)
@@ -99,7 +111,11 @@ static uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, R
 static const uint8_t s_rows_gfx[] = { ROW_RENDER, ROW_TEXTURE, ROW_MSAA, ROW_SHADOW, ROW_GLOW, ROW_LOADDETAIL,
                                       ROW_RTHREAD, ROW_TEXPACK, ROW_PCDEF, ROW_EXIT };
 #endif
-static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_VSYNC, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
+static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY,
+#ifndef __ANDROID__   /* (the phone's one screen) */
+                                       ROW_MONITOR,
+#endif
+                                       ROW_VSYNC, ROW_FRAMERATE, ROW_VFRLIMIT, ROW_INTERP, ROW_KEEP60, ROW_FOV, ROW_FPS, ROW_HUD, ROW_HUDSTYLE, ROW_HUDASPECT, ROW_MENUASPECT, ROW_SKIP,   /* (Boss Names: not yet) */
                                        ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_sound[] = { ROW_MUSICVOL, ROW_SEVOL, ROW_VOICEVOL, ROW_POSAUDIO, ROW_AUDIOOUT, ROW_PCDEF,
                                         ROW_EXIT };
@@ -110,6 +126,9 @@ static const uint8_t s_rows_cheat[] = { ROW_HEALTH, ROW_NINPO, ROW_ESSENCE, ROW_
                                         ROW_ONEHIT, ROW_AUTOGUARD, ROW_INSTANT, ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES,
                                         ROW_ALLWEAP, ROW_ALLARM, ROW_ALLSCROLL, ROW_LOCK, ROW_PCDEF, ROW_EXIT };
 static const uint8_t s_rows_ctrl[] = { ROW_BACK };   /* (under the Controls panel, src/pause_tab.c: a page has a row) */
+#ifdef __ANDROID__
+static const uint8_t s_rows_saves[] = { ROW_SAVE_IMPORT, ROW_SAVE_EXPORT };
+#endif
 static struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_gfx, (int)sizeof s_rows_gfx },
     { s_rows_disp, (int)sizeof s_rows_disp },
@@ -117,9 +136,11 @@ static struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_game, (int)sizeof s_rows_game },
     { s_rows_cheat, (int)sizeof s_rows_cheat },
     { s_rows_ctrl, (int)sizeof s_rows_ctrl },
+#ifdef __ANDROID__
+    { s_rows_saves, (int)sizeof s_rows_saves },
+#endif
 };
 static void pc_page_defaults(int page);
-void ngb_cheats_lock(void);   /* src/ingame_menu.c */
 #define N_WS  (int)sizeof s_rows_ws
 #define N_STD (int)sizeof s_rows_std
 
@@ -180,11 +201,27 @@ void ngb_cheats_lock(void);   /* src/ingame_menu.c */
 #define D_INSTANT  0x20351
 #define T_TEXPACK  0x2037E            /* Texture Packs (texpack.c, #344): 0x20300 + 2 * its setting */
 #define D_TEXPACK  0x2037F
+#define T_MONITOR  0x20380            /* Monitor (#197): 0x20300 + 2 * its setting */
+#define D_MONITOR  0x20381
+#define T_FRAMERATE 0x20382           /* Frame Rate (setting 65), VFR FPS Limit (66): 0x20300 + 2 * the setting */
+#define D_FRAMERATE 0x20383
+#define T_VFRLIMIT 0x20384
+#define D_VFRLIMIT 0x20385
+#define T_FRAMERATE0 0x2026F          /* + 0..2: 60 FPS, 120 FPS, Variable */
+#define T_VFRLIMIT0 0x20272           /* + 0..1: Match Refresh, 120 FPS */
+#define T_MON0     0x20266            /* + 0..8: Auto, then the displays (their names written in: mon_text) */
+#define MON_SLOTS  9
 #define T_KEEP60   0x20258            /* Keep 60 FPS (src/keep_60fps.c, #193), its description */
 #define D_KEEP60   0x20259
 #define T_GPUDRV   0x20346            /* GPU Driver (Android, src/android_gpu.c): 0x20300 + 2 * its setting */
 #define D_GPUDRV   0x20347
 #define T_GPUDRV0  0x2025A            /* + 0..1: Phone, Turnip */
+#define T_SAVES       0x20260         /* Android Save Import/Export (#352) */
+#define D_SAVES       0x20261
+#define T_SAVE_IMPORT 0x20262
+#define D_SAVE_IMPORT 0x20263
+#define T_SAVE_EXPORT 0x20264
+#define D_SAVE_EXPORT 0x20265
 #define T_BOSS0    0x2022F            /* + 0..2 */
 #define D_MUSICVOL 0x2021A            /* + 0..2 */
 #define T_AUDIOOUT 0x201CF            /* Audio Output: Auto, Stereo, 5.1 (src/audio) */
@@ -303,7 +340,7 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_SHURIKEN, "Shuriken Icon" },
     { D_SHURIKEN, "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped." },
     { T_SKIPDEATH, "Skip Death Screen" },
-    { D_SKIPDEATH, "After dying, Continue is chosen at once and the stage starts again, as NG2's option." },
+    { D_SKIPDEATH, "After dying, Continue is chosen at once and the stage starts again." },
     { T_AUTOCHAPTER, "Auto Chapter Screen" },
     { D_AUTOCHAPTER, "The chapter card and the text after loading go on by themselves, without a button." },
     { T_MUSICVOL, "Music Volume" },
@@ -387,6 +424,14 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_AUTOGUARD, "Ryu blocks every hit he could block, as if Block were pressed. For this session only." },
     { T_INSTANT, "Instant Charge" },
     { D_INSTANT, "Ultimate Techniques charge at once, to the strongest the weapon has. For this session only." },
+    { T_FRAMERATE, "Frame Rate" },
+    { D_FRAMERATE, "Experimental. Above the game's 60. 120 FPS: on 120 Hz and up. Variable: the display's rate, from 70 Hz." },
+    { T_FRAMERATE0 + 0, "60 FPS" }, { T_FRAMERATE0 + 1, "120 FPS" }, { T_FRAMERATE0 + 2, "Variable" },   /* (the pause tab's "(Fixed)" and "(VFR)" ran into the row's edge here) */
+    { T_VFRLIMIT, "VFR FPS Limit" },
+    { D_VFRLIMIT, "The most pictures a second with Frame Rate on Variable." },
+    { T_VFRLIMIT0 + 0, "Match Refresh" }, { T_VFRLIMIT0 + 1, "120 FPS" },
+    { T_MONITOR, "Monitor" },
+    { D_MONITOR, "The display the game goes to. Auto: the desktop chooses. On Wayland, Fullscreen and Borderless only." },
     { T_TEXPACK, "Texture Packs" },
     { D_TEXPACK, "Uses custom textures from the textures folder. Off: the game's original textures." },
     { D_RESPONSIVE, "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once." },
@@ -452,7 +497,18 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { T_EXTRA0 + 0, "Game's Choice" }, { T_EXTRA0 + 1, "Extra 1" }, { T_EXTRA0 + 2, "Extra 2" },
     { T_EXTRA0 + 3, "Extra 3" },
     { D_CONTROLS, "The keys, mouse buttons and controller buttons used in play." },
+    { T_SAVES, "Saves" },
+    { D_SAVES, "Import or export your game saves." },
+    { T_SAVE_IMPORT, "Import" },
+    { D_SAVE_IMPORT, "Import saves from a .zip archive or folder (restarts the game)." },
+    { T_SAVE_EXPORT, "Export" },
+    { D_SAVE_EXPORT, "Export your saves to a .zip archive." },
 };
+
+#ifdef __ANDROID__
+extern void ngb_android_import_saves(void);               /* src/android_install.c */
+extern void ngb_android_export_saves(void);
+#endif
 
 static int s_ready;
 static uint32_t s_labels_ws, s_labels_std;               /* guest: text ids */
@@ -481,7 +537,10 @@ static uint32_t make_rows(const uint8_t *kinds, int n)
         case ROW_SCREEN:  src = 0x429968; break;
         case ROW_PC:      src = 0x429968; break;
         case ROW_PCDEF:
-        case ROW_LOCK:    src = 0x429968; break;          /* a row with an action, as Screen Adjustment's */
+        case ROW_LOCK:
+        case ROW_SAVE_IMPORT:
+        case ROW_SAVE_EXPORT:
+                      src = 0x429968; break;          /* a row with an action, as Screen Adjustment's */
         case ROW_DEFAULT: src = 0x4299A0; break;
         case ROW_EXIT:
         case ROW_BACK:    src = 0x4299BC; break;
@@ -504,6 +563,12 @@ static uint32_t make_rows(const uint8_t *kinds, int n)
             MEM8(e + 1) = DEF_ACTION;
         if (kinds[i] == ROW_LOCK)
             MEM8(e + 1) = LOCK_ACTION;
+#ifdef __ANDROID__
+        if (kinds[i] == ROW_SAVE_IMPORT)
+            MEM8(e + 1) = SAVE_IMPORT_ACTION;
+        if (kinds[i] == ROW_SAVE_EXPORT)
+            MEM8(e + 1) = SAVE_EXPORT_ACTION;
+#endif
     }
     memset((void *)XBOX_PTR(va + 0x1C * n), 0, 0x1C);
     MEM8(va + 0x1C * n) = 0xFF;
@@ -522,7 +587,8 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
                                    T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_MUSICVOL, T_MUSICVOL + 1, T_MUSICVOL + 2,
                                    0x20004 /* (the game's Default Settings) */, T_LOCK, T_FOV, T_BOSS, T_MENUASPECT,
-                                   T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV, T_INSTANT, T_TEXPACK };
+                                   T_SKIPDEATH, T_AUTOCHAPTER, T_AUTOGUARD, T_KEEP60, T_GPUDRV, T_INSTANT, T_TEXPACK,
+                                   T_SAVE_IMPORT, T_SAVE_EXPORT, T_MONITOR, T_FRAMERATE, T_VFRLIMIT };
     _Static_assert(sizeof id / sizeof id[0] == ROW_KINDS, "a label for each row kind");
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
@@ -531,6 +597,30 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
 }
 
 /* Once, before the Options menu is drawn: the text, the rows, our page. */
+/* The Monitor row's value (#197): its text entry, the display's number and name written in when they change (the
+ * displays are known once the window is made, and can be plugged in later). */
+static uint32_t s_mon_entry;   /* the text table's entry for T_MON0, the others after it */
+static uint32_t mon_text(int v)
+{
+    static char shown[MON_SLOTS][72];
+    v = v < 0 ? 0 : v >= MON_SLOTS ? MON_SLOTS - 1 : v;
+    if (v && s_mon_entry) {
+        char name[64], text[72];
+        nv2a_display_short_name(v - 1, name, sizeof name);
+        if (*name)
+            snprintf(text, sizeof text, "%d: %s", v, name);
+        else
+            snprintf(text, sizeof text, "%d (unplugged)", v);
+        if (strcmp(text, shown[v])) {
+            snprintf(shown[v], sizeof shown[v], "%s", text);
+            uint32_t str = guest_string(text), e = s_mon_entry + 12 * (uint32_t)v;
+            MEM32(e + 4) = str;
+            MEM32(e + 8) = str;
+        }
+    }
+    return T_MON0 + (uint32_t)v;
+}
+
 /* A window size's text: the setting's value, aspect * 8 + its index */
 static uint32_t wsize_id(int v)
 {
@@ -546,14 +636,19 @@ static void pc_menu_init(void)
     /* Category 2's text table with ours after it. */
     uint32_t old = MEM32(0x436240 + 2 * 4);
     uint32_t count = MEM16(0x43626C + 2 * 2);
-    uint32_t add = sizeof s_text / sizeof s_text[0], extra = ASPECT_COUNT * 8;
+    uint32_t add = sizeof s_text / sizeof s_text[0], extra = ASPECT_COUNT * 8 + MON_SLOTS;
     uint32_t tab = xbox_HeapAlloc(12 * (count + add + extra), 4);
     memcpy((void *)XBOX_PTR(tab), (void *)XBOX_PTR(old), 12 * count);
     for (uint32_t i = 0; i < add + extra; i++) {
         char sz[24];
         const char *text = i < add ? s_text[i].text : "";
-        uint32_t id = i < add ? s_text[i].id : wsize_id((int)(i - add));
-        if (i >= add) {                                /* a window size, by aspect and place */
+        uint32_t id = i < add ? s_text[i].id : i >= add + ASPECT_COUNT * 8 ? T_MON0 + (i - add - ASPECT_COUNT * 8)
+                                                                            : wsize_id((int)(i - add));
+        if (i >= add + ASPECT_COUNT * 8) {             /* a monitor's: written in when shown (mon_text) */
+            text = i == add + ASPECT_COUNT * 8 ? "Auto" : "-";
+            if (i == add + ASPECT_COUNT * 8)
+                s_mon_entry = tab + 12 * (count + i);
+        } else if (i >= add) {                         /* a window size, by aspect and place */
             int w, h, a = (int)(i - add) / 8, k = (int)(i - add) % 8;
             if (k < ngb_settings_size_count(a)) {
                 ngb_settings_size_at(a, k, &w, &h);
@@ -629,7 +724,6 @@ static void pc_menu_init(void)
 
 /* At startup, before the game runs: the Options menu reads the page table
  * once when it opens. */
-void ngb_pause_tab_init(void);   /* src/pause_tab.c */
 void ngb_general_page_init(void);   /* src/main_menu.c */
 int ngb_general_no_flag(void);
 
@@ -935,6 +1029,21 @@ void ngb_recomp_menu_enter(void)
 
 int ngb_recomp_menu_active(void) { return s_recomp; }
 void ngb_recomp_menu_seen(void) { s_recomp_seen = s_recomp; }
+#ifdef __ANDROID__
+/* State of the 7th RECOMP SETTINGS category (Saves) for src/pause_tab.c:
+ * 2 = inside Saves page, 1 = cursor on Saves on page 0, 0 = inside another category, -1 = idle on page 0. */
+int ngb_recomp_saves_state(void)
+{
+    if (!s_recomp)
+        return -1;
+    int pg = page_now();
+    if (pg == PAGE_SAVES)
+        return 2;
+    if (pg == 0)
+        return MEM8(MENU_STATE + 1) == (PAGE_SAVES - PAGE_GFX) ? 1 : -1;
+    return 0;
+}
+#endif
 
 /* The main menu again (its drawer, each frame): the game's tables back. */
 void ngb_recomp_menu_tick(void)
@@ -1043,6 +1152,9 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_AUTOGUARD: return ngb_pc_setting(57) ? T_ON : T_OFF;
     case ROW_INSTANT: return ngb_pc_setting(40) ? T_ON : T_OFF;
     case ROW_TEXPACK: return ngb_pc_setting(63) ? T_ON : T_OFF;
+    case ROW_FRAMERATE: return T_FRAMERATE0 + (uint32_t)ngb_pc_setting(NGB_SET_FRAMERATE);
+    case ROW_VFRLIMIT: return T_VFRLIMIT0 + (uint32_t)!!ngb_pc_setting(NGB_SET_VFRLIMIT);
+    case ROW_MONITOR: return mon_text(ngb_pc_setting(NGB_SET_MONITOR));
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES:  return ngb_pc_setting(26 + kind_unlock(row_kind(row))) ? T_YES : T_NO;
@@ -1068,7 +1180,8 @@ static int pc_value_change(int row, int delta)
 {
     int kind = row_kind(row);
     int step = delta > 0 ? 1 : -1;
-    if (kind < ROW_RENDER || kind == ROW_BACK || kind == ROW_PCDEF || kind == ROW_LOCK)
+    if (kind < ROW_RENDER || kind == ROW_BACK || kind == ROW_PCDEF || kind == ROW_LOCK ||
+        kind == ROW_SAVE_IMPORT || kind == ROW_SAVE_EXPORT)
         return 0;                                      /* (actions: the engine's) */
     if (!delta)
         return 1;
@@ -1100,6 +1213,8 @@ static int pc_value_change(int row, int delta)
         break;
     }
     case ROW_INTERP: ngb_pc_set_setting(45, (ngb_pc_setting(45) + (step > 0 ? 1 : 3)) % 4); break;
+    case ROW_FRAMERATE: ngb_pc_set_setting(NGB_SET_FRAMERATE, (ngb_pc_setting(NGB_SET_FRAMERATE) + (step > 0 ? 1 : 2)) % 3); break;
+    case ROW_VFRLIMIT: ngb_pc_set_setting(NGB_SET_VFRLIMIT, !ngb_pc_setting(NGB_SET_VFRLIMIT)); break;
     case ROW_AUDIOOUT: ngb_pc_set_setting(25, (ngb_pc_setting(25) + (step > 0 ? 1 : 2)) % 3); break;
     case ROW_QUICKSCALE: ngb_pc_set_setting(20, ngb_quick_scale_step(ngb_pc_setting(20), step)); break;
     case ROW_RENDER: {
@@ -1152,6 +1267,11 @@ static int pc_value_change(int row, int delta)
     case ROW_AUTOGUARD: ngb_pc_set_setting(57, !ngb_pc_setting(57)); break;
     case ROW_INSTANT: ngb_pc_set_setting(40, !ngb_pc_setting(40)); break;
     case ROW_TEXPACK: ngb_pc_set_setting(63, !ngb_pc_setting(63)); break;
+    case ROW_MONITOR: {   /* Auto, 1 ... the displays there are */
+        int n = nv2a_display_count() + 1, v = ngb_pc_setting(NGB_SET_MONITOR);
+        ngb_pc_set_setting(NGB_SET_MONITOR, ((v < n ? v : 0) + (step > 0 ? 1 : n - 1)) % n);
+        break;
+    }
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES: {
@@ -1399,6 +1519,20 @@ loc_0017F5F9: ;
         ngb_cheats_lock();
         SET_LO8(edx, 0xFD);
     }
+#ifdef __ANDROID__
+    if (s_recomp && MEM8(edi) == PAGE_SAVES) {
+        if (LO8(edx) == SAVE_IMPORT_ACTION) {
+            menu_sound(5);
+            ngb_android_import_saves();
+            goto loc_0017F681;
+        }
+        if (LO8(edx) == SAVE_EXPORT_ACTION) {
+            menu_sound(5);
+            ngb_android_export_saves();
+            goto loc_0017F681;
+        }
+    }
+#endif
     eax = ZX8(LO8(edx));
     _fb = (uint32_t)(0xFC) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
     eax = eax - 0xFC;
@@ -1702,24 +1836,69 @@ loc_00180241: ;
  * CC: cdecl, 0 params, returns int_or_void
  * Frame: standard_frame
  */
-/* Our rows' settings (the numbers ngb_pc_setting has), + 1: 0 none */
+/* Our rows' settings (NgbSettingId + 1; 0 none) */
 static const uint8_t s_kind_setting[] = {
-    [ROW_RENDER] = 1, [ROW_TEXTURE] = 2, [ROW_SHADOW] = 3, [ROW_DISPLAY] = 4, [ROW_VSYNC] = 5, [ROW_FPS] = 6,
-    [ROW_WINDOW] = 7, [ROW_ASPECT] = 8, [ROW_SKIP] = 9, [ROW_LAUNCHER] = 10, [ROW_MSAA] = 11, [ROW_HEALTH] = 12,
-    [ROW_NINPO] = 13, [ROW_ESSENCE] = 14, [ROW_ALLDIFF] = 15, [ROW_SCARABS] = 16, [ROW_ALLCOST] = 17,
-    [ROW_EXTRACOST] = 18, [ROW_GLOW] = 19, [ROW_QUICKFREEZE] = 20, [ROW_QUICKSCALE] = 21, [ROW_INFITEMS] = 22,
-    [ROW_INFAMMO] = 23, [ROW_POSAUDIO] = 24, [ROW_HUD] = 25, [ROW_AUDIOOUT] = 26, [ROW_MISSIONS] = 27,
-    [ROW_ARCADE] = 28, [ROW_MOVIES] = 29, [ROW_LOADDETAIL] = 30, [ROW_RTHREAD] = 31,
-    [ROW_ALLWEAP] = 33, [ROW_ESSCHARGE] = 34, [ROW_CUTSKIP] = 35, [ROW_RESPONSIVE] = 37, [ROW_ALLARM] = 38,
-    [ROW_ALLSCROLL] = 39, [ROW_ONEHIT] = 40, [ROW_HUDSTYLE] = 42, [ROW_HUDASPECT] = 43, [ROW_TALISMAN] = 44,
-    [ROW_CROSSHAIR] = 45, [ROW_INTERP] = 46, [ROW_SHURIKEN] = 48, [ROW_MUSICVOL] = 61, [ROW_SEVOL] = 62,
-    [ROW_VOICEVOL] = 63, [ROW_FOV] = 52, [ROW_BOSSNAMES] = 53, [ROW_MENUASPECT] = 54,
-    [ROW_SKIPDEATH] = 55, [ROW_AUTOCHAPTER] = 56, [ROW_AUTOGUARD] = 58,
-    [ROW_KEEP60] = 59, [ROW_GPUDRV] = 36, [ROW_INSTANT] = 41, [ROW_TEXPACK] = 64,
+    [ROW_RENDER]      = NGB_SET_RENDER + 1,
+    [ROW_TEXTURE]     = NGB_SET_TEXTURE + 1,
+    [ROW_SHADOW]      = NGB_SET_SHADOW + 1,
+    [ROW_DISPLAY]     = NGB_SET_DISPLAY + 1,
+    [ROW_VSYNC]       = NGB_SET_VSYNC + 1,
+    [ROW_FPS]         = NGB_SET_FPS + 1,
+    [ROW_WINDOW]      = NGB_SET_WINDOW + 1,
+    [ROW_ASPECT]      = NGB_SET_ASPECT + 1,
+    [ROW_SKIP]        = NGB_SET_SKIP + 1,
+    [ROW_LAUNCHER]    = NGB_SET_LAUNCHER + 1,
+    [ROW_MSAA]        = NGB_SET_MSAA + 1,
+    [ROW_HEALTH]      = NGB_SET_HEALTH + 1,
+    [ROW_NINPO]       = NGB_SET_NINPO + 1,
+    [ROW_ESSENCE]     = NGB_SET_ESSENCE + 1,
+    [ROW_ALLDIFF]     = NGB_SET_ALLDIFF + 1,
+    [ROW_SCARABS]     = NGB_SET_SCARABS + 1,
+    [ROW_ALLCOST]     = NGB_SET_ALLCOST + 1,
+    [ROW_EXTRACOST]   = NGB_SET_EXTRACOST + 1,
+    [ROW_GLOW]        = NGB_SET_GLOW + 1,
+    [ROW_QUICKFREEZE] = NGB_SET_QUICKFREEZE + 1,
+    [ROW_QUICKSCALE]  = NGB_SET_QUICKSCALE + 1,
+    [ROW_INFITEMS]    = NGB_SET_INFITEMS + 1,
+    [ROW_INFAMMO]     = NGB_SET_INFAMMO + 1,
+    [ROW_POSAUDIO]    = NGB_SET_POSAUDIO + 1,
+    [ROW_HUD]         = NGB_SET_HUD + 1,
+    [ROW_AUDIOOUT]    = NGB_SET_AUDIOOUT + 1,
+    [ROW_MISSIONS]    = NGB_SET_MISSIONS + 1,
+    [ROW_ARCADE]      = NGB_SET_ARCADE + 1,
+    [ROW_MOVIES]      = NGB_SET_MOVIES + 1,
+    [ROW_LOADDETAIL]  = NGB_SET_LOADDETAIL + 1,
+    [ROW_RTHREAD]     = NGB_SET_RTHREAD + 1,
+    [ROW_ALLWEAP]     = NGB_SET_ALLWEAP + 1,
+    [ROW_ESSCHARGE]   = NGB_SET_ESSCHARGE + 1,
+    [ROW_CUTSKIP]     = NGB_SET_CUTSKIP + 1,
+    [ROW_GPUDRV]      = NGB_SET_GPUDRV + 1,
+    [ROW_RESPONSIVE]  = NGB_SET_RESPONSIVE + 1,
+    [ROW_ALLARM]      = NGB_SET_ALLARM + 1,
+    [ROW_ALLSCROLL]   = NGB_SET_ALLSCROLL + 1,
+    [ROW_ONEHIT]      = NGB_SET_ONEHIT + 1,
+    [ROW_INSTANT]     = NGB_SET_INSTANT + 1,
+    [ROW_HUDSTYLE]    = NGB_SET_HUDSTYLE + 1,
+    [ROW_HUDASPECT]   = NGB_SET_HUDASPECT + 1,
+    [ROW_TALISMAN]    = NGB_SET_TALISMAN + 1,
+    [ROW_CROSSHAIR]   = NGB_SET_CROSSHAIR + 1,
+    [ROW_INTERP]      = NGB_SET_INTERP + 1,
+    [ROW_SHURIKEN]    = NGB_SET_SHURIKEN + 1,
+    [ROW_FOV]         = NGB_SET_FOV + 1,
+    [ROW_BOSSNAMES]   = NGB_SET_BOSSNAMES + 1,
+    [ROW_MENUASPECT]  = NGB_SET_MENUASPECT + 1,
+    [ROW_SKIPDEATH]   = NGB_SET_SKIPDEATH + 1,
+    [ROW_AUTOCHAPTER] = NGB_SET_AUTOCHAPTER + 1,
+    [ROW_AUTOGUARD]   = NGB_SET_AUTOGUARD + 1,
+    [ROW_KEEP60]      = NGB_SET_KEEP60 + 1,
+    [ROW_MUSICVOL]    = NGB_SET_MUSICVOL + 1,
+    [ROW_SEVOL]       = NGB_SET_SEVOL + 1,
+    [ROW_VOICEVOL]    = NGB_SET_VOICEVOL + 1,
+    [ROW_TEXPACK]     = NGB_SET_TEXPACK + 1,
+    [ROW_MONITOR]     = NGB_SET_MONITOR + 1,
+    [ROW_FRAMERATE]   = NGB_SET_FRAMERATE + 1,
+    [ROW_VFRLIMIT]    = NGB_SET_VFRLIMIT + 1,
 };
-int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
-void ngb_cheats_lock(void);
-
 /* Default Settings on one of our pages: its settings as at the first start */
 static void pc_page_defaults(int page)
 {
@@ -2362,6 +2541,7 @@ loc_0021F598: ;
     MEMF(esp + 0xD0) = xmm0.f[0]; /* movss */
     g_ebp = ebp; /* frame stays current across calls */
     g_seh_ebp = ebp;
+    ngb_menu_text_cut(edx, 162);             /* PC: a long value (a monitor's name) ran past the row's end */
     PUSH32(esp, 0x0021F5BCu); RECOMP_ABI_CALL(0x001E6D30u, sub_001E6D30); /* call 0x001E6D30 */
 
 loc_0021F5BC: ;
@@ -2453,7 +2633,9 @@ void sub_00220870(void)
                                            (D_MUSICVOL + 1) & 0xFFFF, (D_MUSICVOL + 2) & 0xFFFF, D_PCDEF & 0xFFFF,
                                            D_LOCK & 0xFFFF, D_FOV & 0xFFFF, D_BOSS & 0xFFFF, D_MENUASPECT & 0xFFFF,
                                            D_SKIPDEATH & 0xFFFF, D_AUTOCHAPTER & 0xFFFF, D_AUTOGUARD & 0xFFFF,
-                                           D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF, D_INSTANT & 0xFFFF, D_TEXPACK & 0xFFFF };
+                                           D_KEEP60 & 0xFFFF, D_GPUDRV & 0xFFFF, D_INSTANT & 0xFFFF, D_TEXPACK & 0xFFFF,
+                                           D_SAVE_IMPORT & 0xFFFF, D_SAVE_EXPORT & 0xFFFF, D_MONITOR & 0xFFFF,
+                                           D_FRAMERATE & 0xFFFF, D_VFRLIMIT & 0xFFFF };
     _Static_assert(sizeof video_kind / sizeof video_kind[0] == ROW_KINDS, "a help for each row kind");
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
@@ -2461,6 +2643,12 @@ void sub_00220870(void)
     uint16_t id = 0;
 
     pc_menu_init();
+#ifdef __ANDROID__
+    {
+        extern void ngb_recomp_saves_emit(void);   /* src/pause_tab.c: 7th category row (SAVES) */
+        ngb_recomp_saves_emit();
+    }
+#endif
     {   /* PC: the Controls panel (src/pause_tab.c) over RECOMP SETTINGS' Controls page (the game's own
          * Button Settings is left as it is: over it, leaving it showed its page and moved its cursor;
          * NGB_CONTROLS_IN_OPTIONS=1 puts it there too) */
@@ -2481,6 +2669,9 @@ void sub_00220870(void)
         id = tab == PAGE_CHEAT - PAGE_GFX ? (uint16_t)(D_CHEATS & 0xFFFF)
            : tab == PAGE_GAME - PAGE_GFX ? (uint16_t)(D_GAMEPLAY & 0xFFFF)
            : tab == PAGE_CTRL - PAGE_GFX ? (uint16_t)(D_CONTROLS & 0xFFFF)
+#ifdef __ANDROID__
+           : tab == PAGE_SAVES - PAGE_GFX ? (uint16_t)(D_SAVES & 0xFFFF)
+#endif
            : tab < N_OURS ? (uint16_t)((D_CAT0 + tab) & 0xFFFF) : 0x36;
     } else if (level == 0) {
         if (tab < 6)
@@ -2546,7 +2737,6 @@ void ngb_menu_box(float *kx, float *ky)
     const float k = ngb_hud_shape(), screen = (16.0f / 9) / (k * 4.0f / 3);   /* (the screen's shape) */
     /* (not the title's PRESS START BUTTON screen: its picture is the game's 16:9 art, squeezed at 4:3. 0x45A7F8 is 1
      * while the first one is up (src/responsive.c), 0 on one gone back to from the main menu: its prompt drawn) */
-    extern int ngb_title_recent(void);
     /* (nor a movie: it has its own Movie Display Ratio, 4:3 with bars or across, and was narrowed twice) */
     const int movie = s_movie_ms && now_ms() - s_movie_ms < 200;
     const float want = ngb_pc_setting(53) && g_xbox_mem_offset && MEM32(0x45A7F8) != 1 && !ngb_title_recent() && !movie ? 3.0f / 2 : 16.0f / 9;

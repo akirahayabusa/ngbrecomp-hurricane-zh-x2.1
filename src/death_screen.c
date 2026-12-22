@@ -27,11 +27,16 @@
  * game has just made them from the pad (sub_0030DA60, then sub_0030DE40, the pads' rumble, kept here: listed in
  * src/manual_functions.json, its body the lifted one), for the card's wait to read; the next input replaces them.
  * While the cards wait the stage is not running, so nothing else takes the press.
+ *
+ * Both cards show their Proceed while the stage still loads behind them, and the game drops a press made then (the
+ * chapter card's load measured at 2.3 s after it was shown, 0xD52F2D still set): the button looked dead. A, X or
+ * Start pressed on a card before it takes them (in its fade-in too, after its first half second) is kept, and
+ * pressed for the player once the load is done.
  */
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
 
-int ngb_pc_setting(int which);   /* src/ingame_menu.c: 54 Skip Death Screen, 55 Auto Chapter Screen */
+#include "ingame_menu.h"   /* 54 Skip Death Screen, 55 Auto Chapter Screen */
 
 static int s_continued;   /* Yes chosen at the Game Over with Skip Death Screen on: the reload's lore card goes on */
 
@@ -86,11 +91,32 @@ static void cards_input(void)
         MEM32(pad) |= 0x100;
         return;
     }
-    if (MEM8(0xDB9894) != 1)                          /* only while a stage starts, where the cards are */
+    /* A, X or Start pressed on a card before it took them (fading in, still loading), for each card; not in the first
+     * half second it is up (presses mashed through what came before it: its words are for reading) */
+    static int kept[2], up[2];
+    const uint32_t pad = MEM8(0xDB932E) * 0x78u + 0xD219A8;
+    if (MEM8(0xDB9894) != 1) {                        /* only while a stage starts, where the cards are */
+        kept[0] = kept[1] = up[0] = up[1] = 0;
         return;
-    if ((MEM32(0x8DB160) == 3 && MEM32(0x8DB248) && lore_goes_on()) ||           /* the lore card, loaded */
-        (MEM32(0x8DB028) == 3 && MEM32(0x8DAF24) && chapter_goes_on()))              /* the chapter card, shown */
-        MEM32(MEM8(0xDB932E) * 0x78u + 0xD219A8) |= 0x100;
+    }
+    const uint32_t ls = MEM32(0x8DB160), cs = MEM32(0x8DB028);   /* (2 fading in, 3 shown) */
+    const int on[2] = { ls == 2 || ls == 3, (cs == 2 || cs == 3) && MEM32(0x8DAF24) != 0 };
+    const int ready[2] = { ls == 3 && MEM32(0x8DB248) != 0, cs == 3 && MEM32(0x8DAF24) && !MEM8(0xD52F2D) };
+    const int goes_on[2] = { lore_goes_on(), chapter_goes_on() };   /* (the lore card, the chapter's) */
+    for (int c = 0; c < 2; c++) {
+        if (!on[c]) {
+            kept[c] = up[c] = 0;
+            continue;
+        }
+        if (up[c] < 30)
+            up[c]++;
+        else if (!ready[c] && (MEM32(pad) & 0x510))
+            kept[c] = 1;
+        if (ready[c] && (kept[c] || goes_on[c])) {
+            MEM32(pad) |= 0x100;
+            kept[c] = 0;
+        }
+    }
 }
 
 /**

@@ -32,71 +32,94 @@
  * plate not where it was, or not in a format read here -- the menu is the
  * game's own, six tabs.
  */
-#define RECOMP_GENERATED_CODE
-#include "recomp_funcs.h"
-#include <math.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#include "xbox_memory_layout.h"   /* xbox_HeapAlloc, xbox_ContiguousAlloc */
+#define STBTT_ifloor(x) ngb_ifloor(x)
+#define STBTT_iceil(x) ngb_iceil(x)
 #include "hurricane_zh.h"          /* Hurricane x2.1: the text in Chinese */
-#include "launcher.h"                 /* ngb_vsync_name, ngb_vsync_step */
-
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
-#include "stb_truetype.h"
-
-extern const unsigned char ngb_font_tab[], ngb_font_body[], ngb_font_label[];
-extern const unsigned int ngb_font_tab_len, ngb_font_body_len;
-
-int ngb_pc_setting(int which);
-int ngb_settings_size_count(int aspect);              /* src/launcher.c */
-void ngb_settings_size_at(int aspect, int i, int *w, int *h);   /* src/launcher.c */
-void ngb_pc_set_setting(int which, int value);
-int ngb_pc_setting_default(int which);   /* src/ingame_menu.c */
-
-#define PT_TAB      5             /* the tab's row: before Exit, which is 6 then */
-#define PT_SPRITE   0x7F00        /* our sprite ids: plate, glow, page */
-#define PT_TEX      0x516         /* our texture numbers (the game's end at 0x515) */
-#define PT_N        3
-#define DLG_SPRITE  (PT_SPRITE + 8)   /* the Are you sure? box: anywhere, not only the pause menu */
-#define DLG_TEX     (PT_TEX + 8)
+#include "pause_tab_internal.h"
+#include "texpack.h"
+/* xboxrecomp nv2a_window.h (not on this target's include path): the displays, for the Monitor row (#197) */
+int nv2a_display_count(void);
+void nv2a_display_name(int i, char *out, size_t n);
+void nv2a_display_short_name(int i, char *out, size_t n);
 
 #define MENU_TABLES 0x42A280      /* the menu engine's pages, by menu */
 #define PAUSE_PAGES 0x428E78      /* the pause menu's */
 #define EXIT_PLATE  0x177         /* the Exit tab's plate sprite */
 
-#define PAGE_W 450                /* the page, in the menu's 720x480: right */
-#define PAGE_H 450                /* of the blade, under the tab row (only */
-#define PAGE_X 250                /* its top 280 used) */
-#define PAGE_Y 118
-#define PAGE_TW 1024              /* its texture */
-#define PAGE_TH 1024
+
 
 /* ---------- the settings ---------- */
 
-/* The settings, numbered as ngb_pc_setting has them. */
-enum { S_RENDER, S_TEXTURE, S_SHADOW, S_DISPLAY, S_VSYNC, S_FPS, S_WINDOW, S_ASPECT,
-       S_SKIP, S_LAUNCHER, S_MSAA, S_HEALTH, S_NINPO, S_ESSENCE, S_ALLDIFF, S_SCARABS, S_ALLCOST, S_EXTRACOST,
-       S_GLOW, S_QUICKFREEZE, S_QUICKSCALE, S_INFITEMS, S_INFAMMO, S_POSAUDIO, S_HUD, S_AUDIOOUT,
-       S_MISSIONS, S_ARCADE, S_MOVIES, S_LOADDETAIL, S_RTHREAD,
-       S_UNUSED31,                /* upstream's Intercept (#109), left out: x2.1 has its own; kept so the numbers stay ngb_pc_setting's */
-       S_ALLWEAP,
-       S_ESSCHARGE, S_CUTSKIP, S_GPUDRV /* (Android, where both drivers work) */, S_RESPONSIVE, S_ALLARM, S_ALLSCROLL,
-       S_ONEHIT, S_INSTANT /* Cheats' Instant Charge (src/ut_charge.c, #52; Cheats' Unlocks row was 40) */,
-       S_HUDSTYLE, S_HUDASPECT, S_TALISMAN, S_CROSSHAIR, S_INTERP,   /* (43, 44 unused here: x2.1 has its own talisman
-                                                                       switch and bow crosshair, user 2026-11-16) */
-       S_UNUSED46 /* (taken, with no row: cheats_unlocked, src/ingame_menu.c) */, S_SHURIKEN,
-       S_FOV = 51, S_BOSSNAMES, S_MENUASPECT,   /* Display's Field of View, Boss Names, Menus and Screens (#301) */
-       S_SKIPDEATH, S_AUTOCHAPTER,          /* Gameplay's Skip Death Screen, Auto Chapter Screen (src/death_screen.c) */
-       S_AUTOGUARD = 57,                    /* Cheats' Auto Guard (src/auto_guard.c, #142) */
-       S_KEEP60 = 58,                       /* Display's Keep 60 FPS (src/keep_60fps.c, #193) */
-       S_MUSICVOL = 60, S_SEVOL, S_VOICEVOL,   /* the game's own volumes (ngb_volume; 48-50 are the touch controls') */
-       S_TEXPACK = 63,                      /* Graphics' Texture Packs (texpack.c, #344) */
-       S_DEFAULTS, S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
-       S_COUNT };
+/* The settings, aliased from settings_def.h (plus page-local actions). */
+enum {
+    S_RENDER      = NGB_SET_RENDER,
+    S_TEXTURE     = NGB_SET_TEXTURE,
+    S_SHADOW      = NGB_SET_SHADOW,
+    S_DISPLAY     = NGB_SET_DISPLAY,
+    S_VSYNC       = NGB_SET_VSYNC,
+    S_FPS         = NGB_SET_FPS,
+    S_WINDOW      = NGB_SET_WINDOW,
+    S_ASPECT      = NGB_SET_ASPECT,
+    S_SKIP        = NGB_SET_SKIP,
+    S_LAUNCHER    = NGB_SET_LAUNCHER,
+    S_MSAA        = NGB_SET_MSAA,
+    S_HEALTH      = NGB_SET_HEALTH,
+    S_NINPO       = NGB_SET_NINPO,
+    S_ESSENCE     = NGB_SET_ESSENCE,
+    S_ALLDIFF     = NGB_SET_ALLDIFF,
+    S_SCARABS     = NGB_SET_SCARABS,
+    S_ALLCOST     = NGB_SET_ALLCOST,
+    S_EXTRACOST   = NGB_SET_EXTRACOST,
+    S_GLOW        = NGB_SET_GLOW,
+    S_QUICKFREEZE = NGB_SET_QUICKFREEZE,
+    S_QUICKSCALE  = NGB_SET_QUICKSCALE,
+    S_INFITEMS    = NGB_SET_INFITEMS,
+    S_INFAMMO     = NGB_SET_INFAMMO,
+    S_POSAUDIO    = NGB_SET_POSAUDIO,
+    S_HUD         = NGB_SET_HUD,
+    S_AUDIOOUT    = NGB_SET_AUDIOOUT,
+    S_MISSIONS    = NGB_SET_MISSIONS,
+    S_ARCADE      = NGB_SET_ARCADE,
+    S_MOVIES      = NGB_SET_MOVIES,
+    S_LOADDETAIL  = NGB_SET_LOADDETAIL,
+    S_RTHREAD     = NGB_SET_RTHREAD,
+    S_INTERCEPT   = NGB_SET_INTERCEPT,
+    S_ALLWEAP     = NGB_SET_ALLWEAP,
+    S_ESSCHARGE   = NGB_SET_ESSCHARGE,
+    S_CUTSKIP     = NGB_SET_CUTSKIP,
+    S_GPUDRV      = NGB_SET_GPUDRV,
+    S_RESPONSIVE  = NGB_SET_RESPONSIVE,
+    S_ALLARM      = NGB_SET_ALLARM,
+    S_ALLSCROLL   = NGB_SET_ALLSCROLL,
+    S_ONEHIT      = NGB_SET_ONEHIT,
+    S_INSTANT     = NGB_SET_INSTANT,
+    S_HUDSTYLE    = NGB_SET_HUDSTYLE,
+    S_HUDASPECT   = NGB_SET_HUDASPECT,
+    S_TALISMAN    = NGB_SET_TALISMAN,
+    S_CROSSHAIR   = NGB_SET_CROSSHAIR,
+    S_INTERP      = NGB_SET_INTERP,
+    S_UNUSED46    = NGB_SET_CHEATS_UNLOCKED,
+    S_SHURIKEN    = NGB_SET_SHURIKEN,
+    S_FOV         = NGB_SET_FOV,
+    S_BOSSNAMES   = NGB_SET_BOSSNAMES,
+    S_MENUASPECT  = NGB_SET_MENUASPECT,
+    S_SKIPDEATH   = NGB_SET_SKIPDEATH,
+    S_AUTOCHAPTER = NGB_SET_AUTOCHAPTER,
+    S_AUTOGUARD   = NGB_SET_AUTOGUARD,
+    S_KEEP60      = NGB_SET_KEEP60,
+    S_MUSICVOL    = NGB_SET_MUSICVOL,
+    S_SEVOL       = NGB_SET_SEVOL,
+    S_VOICEVOL    = NGB_SET_VOICEVOL,
+    S_TEXPACK     = NGB_SET_TEXPACK,
+    S_MONITOR     = NGB_SET_MONITOR,
+    S_FRAMERATE   = NGB_SET_FRAMERATE,
+    S_VFRLIMIT    = NGB_SET_VFRLIMIT,
+    S_DEFAULTS    = NGB_SET_COUNT,
+    S_LOCKCHEATS,            /* not settings: a page's Default Settings, Cheats' Lock Cheats (A only) */
+    S_COUNT
+};
 #define IS_ACTION(s) ((s) == S_DEFAULTS || (s) == S_LOCKCHEATS)
 #define IS_VOL(s) ((s) >= S_MUSICVOL && (s) <= S_VOICEVOL)
 _Static_assert(S_RTHREAD == 30 && S_ALLWEAP == 32 && S_ESSCHARGE == 33 && S_CUTSKIP == 34 && S_RESPONSIVE == 36 &&
@@ -105,86 +128,16 @@ _Static_assert(S_RTHREAD == 30 && S_ALLWEAP == 32 && S_ESSCHARGE == 33 && S_CUTS
                "the S_ numbers are ngb_pc_setting's (src/ingame_menu.c)");
 
 static const char *const s_label[S_COUNT] = {
-    "Render Resolution", "Anisotropic Filtering", "Shadow Resolution",
-    "Display", "V-Sync", "FPS Counter", "Window Size", "Aspect Ratio",
-    "Skip Intros", "Settings at Startup", "Anti-Aliasing (MSAA)",
-    "Infinite Health", "Infinite Ninpo", "Infinite Essence", "All Difficulties",
-    "Golden Scarabs", "All Costumes", "Extra Costume", "Bloom", "Quick Menu Pause",
-    "Quick Menu", "Infinite Items", "Infinite Projectiles", "Positional Audio", "HUD",
-    "Audio Output", "Missions", "Arcade Ninja Gaiden", "Movie Theater", "Lower Detail Under Load",
-    "Multithreaded Renderer", "", "All Weapons", "Essence-Only Charging", "Skip Any Cutscene", "GPU Driver",
-    "Responsive Menus", "All Armlets", "All Scrolls",
-    "One Hit Kill", "", "HUD Style", "HUD Aspect", "Talisman of Rebirth",
-    "Bow Crosshair", "Frame Interpolation", "", "Shuriken Icon",
-    [S_FOV] = "Field of View", [S_BOSSNAMES] = "Boss Names", [S_MENUASPECT] = "Menus and Screens",
-    [S_SKIPDEATH] = "Skip Death Screen", [S_AUTOCHAPTER] = "Auto Chapter Screen",
-    [S_AUTOGUARD] = "Auto Guard", [S_INSTANT] = "Instant Charge",
-    [S_KEEP60] = "Keep 60 FPS",
-    [S_MUSICVOL] = "Music Volume", [S_SEVOL] = "Sound Effects Volume", [S_VOICEVOL] = "Voice Volume",
-    [S_TEXPACK] = "Texture Packs",
-    [S_DEFAULTS] = "Default Settings", [S_LOCKCHEATS] = "Lock Cheats",
+#define NGB_X_LABEL(id, label, help) [id] = label,
+    NGB_SETTINGS_MENU_TABLE(NGB_X_LABEL)
+#undef NGB_X_LABEL
+    [S_DEFAULTS] = "Default Settings",
+    [S_LOCKCHEATS] = "Lock Cheats",
 };
 static const char *const s_help[S_COUNT] = {
-    "Draws the game at a multiple of the console's resolution.",
-    "Keeps textures sharp at an angle. Off: the console's filtering.",
-    "The detail of the characters' shadows; 1x is the console's.",
-    "A window, the whole screen, or a window without a frame.",
-    "No tearing. Mailbox: least delay. FIFO: steadiest. Adaptive: a late frame goes at once.",
-    "Frames per second, in the corner of the screen.",
-    "The size of the window when not full screen.",
-    "The shape of the picture and the window sizes offered.",
-    "Starts at the title screen. From the next start.",
-    "The settings screen before the game. From the next start.",
-    "Smooths the edges of the 3D: 2x to 8x samples a pixel.",
-    "Ryu's health stays full. For this session only.",
-    "Ninpo is always ready. For this session only.",
-    "As much essence as can be held. For this session only.",
-    "Every difficulty at New Game, Ninja Dog to Master Ninja.",
-    "All 50: Muramasa gives every reward. For this session only.",
-    "Every costume at the Costume Selection, and three it never offers.",
-    "Costumes in the game it never offers. From the next area.",
-    "The game's glow around bright things, steady and even at any resolution.",
-    "The game pauses while the quick menu is open (once Ryu's action ends).",
-    "A d-pad menu of weapons, Ninpo and items (Up and Down open it), at this size.",
-    "Healing items, talismans and jewels are not used up. For this session only.",
-    "Shuriken, smoke bombs, arrows and spears are not used up. For this session only.",
-    "Sounds placed around you. Console: as on the Xbox. Mixed: brighter, easier to place. Clear: by level only.",
-    "The health and Ninpo bar, weapons and the rest drawn over play. Off: a clear screen.",
-    "Speakers. Auto: 5.1 when the output device has 5.1 or 7.1 channels, else stereo. Needs a restart of the game.",
-    "MISSIONS in the main menu without earning it.",
-    "ARCADE NINJA GAIDEN in the main menu without earning it.",
-    "MOVIE THEATER in the main menu without earning it.",
-    "Eases off detail when busy, as on the Xbox; Ryu's shadow may flicker.",
-    "Drawing on a thread of its own, for slower CPUs. Needs restart.",
-    "",
-    "Every weapon, at Level 1 or at its highest level, with its ammunition. Turned off, they are taken back.",
-    "Holding attack no longer charges an Ultimate Technique: only absorbing essence does.",
-    "Start skips any movie or in-game cutscene, watched before or not. Off: as on the Xbox.",
-    "Phone: the phone's own Vulkan driver. Turnip: Mesa's, built into the app. Needs a restart of the game.",
-    "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once.",
-    "Every armlet and band. Turned off, they are taken back.",
-    "The Izuna Drop, Counter Attack and Guillotine Throw scrolls. Turned off, they are taken back.",
-    "Any hit that hurts an enemy or a boss kills it. For this session only.",
-    "",
-    "Compact: the health bar, weapon and karma window smaller and nearer the screen's corners.",
-    "Corrected: the HUD in its own shape on a wide screen, not stretched across it.",
-    "Off: a Talisman of Rebirth is never used; at no health Ryu dies, the talismans kept.",
-    "On: a dot in the middle of the screen while aiming a bow in first person.",
-    "Experimental. Pictures between the game's frames, on a 120 Hz or faster display.",
-    "",
-    "On: the HUD shows the Shuriken or Windmill Shuriken when one is equipped.",
-    [S_FOV] = "How much the camera shows in play, from top to bottom. 50 is the game's own (Original); the cutscenes keep it.",
-    [S_BOSSNAMES] = "The boss's name by its health bar in a boss fight: over its middle or at its left.",
-    [S_MENUASPECT] = "Corrected: the menus, chapter cards and other full screens in their own 3:2 shape on a wide screen, the sides filled.",
-    [S_SKIPDEATH] = "After dying, Continue is chosen at once and the stage starts again, as NG2's option.",
-    [S_AUTOCHAPTER] = "The chapter card and the text after loading go on by themselves, without a button.",
-    [S_AUTOGUARD] = "Ryu blocks every hit he could block, as if Block were pressed. For this session only.",
-    [S_INSTANT] = "Ultimate Techniques charge at once, to the strongest the weapon has. For this session only.",
-    [S_KEEP60] = "On: the scenes the game shows at 30 FPS, such as the airship engines' sparks, shown at 60. The game's speed is the same.",
-    [S_MUSICVOL] = "Sets the music volume.",       /* (the game's own words, OPTIONS' Audio Settings) */
-    [S_SEVOL] = "Sets the sound effects volume.",
-    [S_VOICEVOL] = "Sets the voice volume.",
-    [S_TEXPACK] = "Uses custom textures from the textures folder. Off: the game's original textures.",
+#define NGB_X_HELP(id, label, help) [id] = help,
+    NGB_SETTINGS_MENU_TABLE(NGB_X_HELP)
+#undef NGB_X_HELP
     [S_DEFAULTS] = "Every setting on this page as it was at the first start.",
     [S_LOCKCHEATS] = "Turns every cheat and unlock off, and hides Cheats until \"Do you want to use cheats?\" "
                      "in RECOMP SETTINGS is answered Yes again.",
@@ -209,8 +162,13 @@ static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out whe
 #else
     { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_TEXPACK, S_DEFAULTS, -1 },   /* -1 ends a page shorter than CAT_ROWS */
 #endif
-    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP,   /* (Boss Names: not yet) */
-      S_DEFAULTS, -1 },
+#ifdef __ANDROID__   /* (no Monitor: the phone's one screen) */
+    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_FRAMERATE, S_VFRLIMIT, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT,
+      S_SKIP, S_DEFAULTS, -1 },   /* (Boss Names: not yet) */
+#else
+    { S_ASPECT, S_WINDOW, S_DISPLAY, S_MONITOR, S_VSYNC, S_FRAMERATE, S_VFRLIMIT, S_INTERP, S_KEEP60, S_FOV, S_FPS, S_HUD,
+      S_HUDSTYLE, S_HUDASPECT, S_MENUASPECT, S_SKIP, S_DEFAULTS, -1 },
+#endif
     { S_MUSICVOL, S_SEVOL, S_VOICEVOL, S_POSAUDIO, S_AUDIOOUT, S_DEFAULTS, -1 },
     /* (x2.1: no Intercept, Bow Crosshair, Talisman of Rebirth -- its own) */
     { S_QUICKSCALE, S_QUICKFREEZE, S_ESSCHARGE, S_CUTSKIP, S_RESPONSIVE, S_SHURIKEN,
@@ -221,8 +179,6 @@ static signed char s_cat_rows[CATS][CAT_ROWS] = {   /* (GPU Driver taken out whe
     { -1 },
 };
 
-#include "bindings.h"
-#include "input/xinput_xbox.h"   /* (XBOX_BUTTON_*: the buttons the prompts picture) */
 /* The list's rows: first the settings (#274: below the actions they went unseen), the camera's together, then the
  * actions, from CTL_BIND0 (action = row - CTL_BIND0), then Default Controls. Hurricane: no Invert Camera X / Y, Invert
  * First-Person X, Start in Third Person -- x2.1 has its own camera option (控制器设置 > 视角设定, localization docs/18)
@@ -311,6 +267,17 @@ static void value_text(int row, char *out, size_t n)
     case S_MSAA:    if (v > 1) snprintf(out, n, "%dx", v); else snprintf(out, n, "Off"); break;
     case S_SHADOW:  snprintf(out, n, v == 1 ? "1x (console)" : "%dx", v); break;
     case S_DISPLAY: snprintf(out, n, "%s", v == 2 ? "Borderless" : v ? "Fullscreen" : "Windowed"); break;
+    case S_MONITOR: {   /* Auto, or the display's number and name (#197) */
+        char name[64];
+        nv2a_display_short_name(v - 1, name, sizeof name);
+        if (!v)
+            snprintf(out, n, "Auto");
+        else if (*name)
+            snprintf(out, n, "%d: %s", v, name);
+        else
+            snprintf(out, n, "%d (unplugged)", v);
+        break;
+    }
     case S_VSYNC:   snprintf(out, n, "%s", ngb_vsync_name(v)); break;
     case S_WINDOW: {
         int w = 0, h = 0;
@@ -325,6 +292,8 @@ static void value_text(int row, char *out, size_t n)
     case S_HUDSTYLE: snprintf(out, n, "%s", v ? "Compact" : "Original"); break;
     case S_GPUDRV: snprintf(out, n, "%s", v == 1 ? "Turnip" : "Phone"); break;
     case S_GLOW: snprintf(out, n, "%s", v == 3 ? "Off" : "On"); break;
+    case S_FRAMERATE: snprintf(out, n, "%s", v == 2 ? "Variable (VFR)" : v ? "120 FPS (Fixed)" : "60 FPS"); break;
+    case S_VFRLIMIT: snprintf(out, n, "%s", v ? "120 FPS" : "Match Refresh"); break;
     case S_INTERP: snprintf(out, n, "%s", v == 3 ? "2x" : v == 2 ? "Half Rate" : v ? "Full Rate" : "Off"); break;
     case S_HUDASPECT:
     case S_MENUASPECT: snprintf(out, n, "%s", v ? "Corrected" : "Stretched"); break;
@@ -392,6 +361,11 @@ static void change(int row, int step)
     case S_DISPLAY:
         ngb_pc_set_setting(row, (v + (step > 0 ? 1 : 2)) % 3);
         break;
+    case S_MONITOR: {   /* Auto, 1 ... the displays there are */
+        int n = nv2a_display_count() + 1;
+        ngb_pc_set_setting(row, ((v < n ? v : 0) + (step > 0 ? 1 : n - 1)) % n);
+        break;
+    }
     case S_VSYNC:
         ngb_pc_set_setting(row, ngb_vsync_step(v, step));
         break;
@@ -410,6 +384,12 @@ static void change(int row, int step)
         break;
     case S_INTERP:
         ngb_pc_set_setting(row, (v + (step > 0 ? 1 : 3)) % 4);
+        break;
+    case S_FRAMERATE:
+        ngb_pc_set_setting(row, (v + (step > 0 ? 1 : 2)) % 3);
+        break;
+    case S_VFRLIMIT:
+        ngb_pc_set_setting(row, !v);
         break;
     case S_ASPECT:
         ngb_pc_set_setting(row, (v + (step > 0 ? 1 : ASPECT_COUNT - 1)) % ASPECT_COUNT);
@@ -457,7 +437,7 @@ static uint32_t deposit(uint32_t v, uint32_t mask)
 
 /* A texture of the game's (P8 or A8R8G8B8, swizzled) as RGBA; NULL if it
  * is neither. */
-static uint32_t *read_texture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h)
+uint32_t *read_texture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h)
 {
     uint32_t fmt = MEM32(hdr + 0xC), data = MEM32(hdr + 4) | 0x80000000u;
     unsigned kind = fmt >> 8 & 0xFF, lw = fmt >> 20 & 0xF, lh = fmt >> 24 & 0xF;
@@ -483,19 +463,14 @@ static uint32_t *read_texture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h)
     return px;
 }
 
-typedef struct {
-    uint32_t hdr, data;           /* guest: the texture's header and texels */
-    int w, h;
-} GuestTex;
-
 static GuestTex s_tex[PT_N];
-static uint32_t s_dlg_def, s_dlg_entry;   /* guest: the box's sprite definition, texture entry */
-static uint32_t s_entries;        /* guest: per texture {header, palette} */
-static uint32_t s_defs;           /* guest: per sprite the game's definition */
-static int s_ready = -1;          /* -1 not tried, 0 failed, 1 made */
+uint32_t s_dlg_def, s_dlg_entry;   /* guest: the box's sprite definition, texture entry */
+uint32_t s_entries;        /* guest: per texture {header, palette} */
+uint32_t s_defs;           /* guest: per sprite the game's definition */
+int s_ready = -1;          /* -1 not tried, 0 failed, 1 made */
 static int s_enabled;             /* the engine's tables have the tab */
 
-static int make_texture(GuestTex *t, int w, int h, uint32_t fmt_low)
+int make_texture(GuestTex *t, int w, int h, uint32_t fmt_low)
 {
     unsigned lw = 0, lh = 0;
     while ((1 << lw) < w) lw++;
@@ -504,17 +479,24 @@ static int make_texture(GuestTex *t, int w, int h, uint32_t fmt_low)
     t->h = h;
     t->data = xbox_ContiguousAlloc((uint32_t)(4 * w * h), 4096);
     t->hdr = xbox_HeapAlloc(0x14, 16);
-    if (!t->data || !t->hdr)
+    if (!t->data || !t->hdr) {
+        /* (none made, not half: a header kept with no texels, the next upload wrote them at address 0, over the
+         *  game's own memory, and it crashed) */
+        if (t->hdr)
+            xbox_HeapFree(t->hdr);
+        t->data = t->hdr = 0;
         return 0;
+    }
     MEM32(t->hdr) = 0x40001;                         /* a texture, one reference */
     MEM32(t->hdr + 4) = t->data & 0x0FFFFFFF;        /* physical */
     MEM32(t->hdr + 8) = 0;
     MEM32(t->hdr + 0xC) = (lh << 24) | (lw << 20) | (1 << 16) | (0x06 << 8) | fmt_low;
     MEM32(t->hdr + 0x10) = 0;
+    pgraph_vk_texpack_own(t->data, (uint32_t)(4 * w * h));   /* never in a texture dump (#356) */
     return 1;
 }
 
-static void upload(const GuestTex *t, const uint32_t *px)
+void upload(const GuestTex *t, const uint32_t *px)
 {
     uint32_t mx, my;
     swizzle_masks(t->w, t->h, &mx, &my);
@@ -548,10 +530,12 @@ static stbtt_fontinfo s_font_tab, s_font_body;
  * drawn larger, the capital px * 0.66 tall as the typeface's would be, each
  * letter as wide as its cell (the game spaces its text by them). */
 #define GLYPH_MAP 0x430C48
-static int s_game_font;
-static struct { uint32_t tex; int w, h; float *ink; } s_gf[4];
+int s_game_font;
+/* w, h: the game's texture; iw, ih: the ink's (a texture pack's picture of it can be larger, read at the same
+ * places: cells and the capital's measures stay in the game's texels, so the text keeps its size) */
+static struct { uint32_t tex; int w, h, iw, ih; float *ink; } s_gf[4];
 static int s_ngf;
-static float s_cap_top, s_cap_h;   /* the capital H, in texels from its cell's top */
+float s_cap_top, s_cap_h;   /* the capital H, in texels from its cell's top */
 
 uint32_t ngb_sprite_def(uint32_t id);
 
@@ -564,24 +548,57 @@ static int glyph_tex(uint32_t tex)
         return -1;
     uint32_t hdr = MEM32(0x8DBB28 + tex * 8), pal = MEM32(0x8DBB2C + tex * 8);
     int w, h;
-    uint32_t *px = hdr ? read_texture(hdr, pal, &w, &h) : NULL;
+    /* a texture pack's picture of the font when it has one: the letters drawn from it, sharper (the cells are
+     * fractions of the texture, so any size of it serves) */
+    extern uint32_t *ngb_texpack_picture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h);
+    uint32_t *px = hdr ? ngb_texpack_picture(hdr, pal, &w, &h) : NULL;
+    int iw = 0, ih = 0;
+    if (px) {
+        iw = w;
+        ih = h;
+        uint32_t fmt = MEM32(hdr + 0xC);
+        w = 1 << (fmt >> 20 & 0xF);
+        h = 1 << (fmt >> 24 & 0xF);
+    } else {
+        px = hdr ? read_texture(hdr, pal, &w, &h) : NULL;
+        iw = w;
+        ih = h;
+    }
     if (!px)
         return -1;
-    float *ink = malloc(sizeof *ink * w * h);
-    for (int i = 0; i < w * h; i++) {
+    float *ink = malloc(sizeof *ink * iw * ih);
+    if (!ink) {
+        free(px);
+        return -1;
+    }
+    for (int i = 0; i < iw * ih; i++) {
         uint32_t c = px[i];
         float l = ((c >> 16 & 255) + (c >> 8 & 255) + (c & 255)) / 3.0f;
         float t = (l - 70) / 130;
         ink[i] = (c >> 24) / 255.0f * (t < 0 ? 0 : t > 1 ? 1 : t);
     }
     free(px);
-    s_gf[s_ngf].tex = tex; s_gf[s_ngf].w = w; s_gf[s_ngf].h = h; s_gf[s_ngf].ink = ink;
+    s_gf[s_ngf].tex = tex; s_gf[s_ngf].w = w; s_gf[s_ngf].h = h; s_gf[s_ngf].iw = iw; s_gf[s_ngf].ih = ih;
+    s_gf[s_ngf].ink = ink;
     return s_ngf++;
 }
 
 /* Byte c's glyph: its texture (index into s_gf) and cell in texels. */
-static int glyph(int c, float cell[4])
+int glyph(int c, float cell[4])
 {
+    /* the pack turned on or off in the game: the letters read again (from its picture, or the game's) */
+    static int pack_was = -1;
+    const int pack_now = pgraph_vk_texpack_enabled();
+    if (pack_now != pack_was) {
+        const int first = pack_was < 0;
+        pack_was = pack_now;
+        if (!first) {
+            for (int i = 0; i < s_ngf; i++)
+                free(s_gf[i].ink);
+            s_ngf = 0;
+            game_font_ready();
+        }
+    }
     uint32_t id = MEM32(GLYPH_MAP + 4 * (c & 255));
     uint32_t def = id ? ngb_sprite_def(id) : 0;
     if (!def)
@@ -597,30 +614,32 @@ static int glyph(int c, float cell[4])
 }
 
 /* Once the font is there: the capital's place in its cell. */
-static int game_font_ready(void)
+int game_font_ready(void)
 {
     float c[4];
     int t = glyph('H', c);
     if (t < 0)
         return 0;
-    int x0 = (int)c[0], x1 = (int)c[2], y0 = (int)c[1], y1 = (int)c[3], top = -1, bot = -1;
+    const float sx = (float)s_gf[t].iw / s_gf[t].w, sy = (float)s_gf[t].ih / s_gf[t].h;   /* the ink's texels a game's */
+    int x0 = (int)(c[0] * sx), x1 = (int)(c[2] * sx), y0 = (int)(c[1] * sy), y1 = (int)(c[3] * sy), top = -1, bot = -1;
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++)
-            if (s_gf[t].ink[y * s_gf[t].w + x] > 0.5f) {
+            if (s_gf[t].ink[y * s_gf[t].iw + x] > 0.5f) {
                 if (top < 0) top = y;
                 bot = y + 1;
             }
     if (top < 0)
         return 0;
-    s_cap_top = (float)(top - y0);
-    s_cap_h = (float)(bot - top);
+    s_cap_top = (top - y0) / sy;
+    s_cap_h = (bot - top) / sy;
     return 1;
 }
 
 static float sample_ink(int t, float x, float y)
 {
-    int w = s_gf[t].w, h = s_gf[t].h;
-    x -= 0.5f; y -= 0.5f;
+    int w = s_gf[t].iw, h = s_gf[t].ih;
+    x = x * w / s_gf[t].w - 0.5f;   /* (x, y in the game's texels) */
+    y = y * h / s_gf[t].h - 0.5f;
     int X = (int)floorf(x), Y = (int)floorf(y);
     float fx = x - X, fy = y - Y, v = 0;
     for (int j = 0; j < 2; j++)
@@ -655,7 +674,7 @@ static float ttf_char(uint8_t *m, int w, int h, const stbtt_fontinfo *f, int cp,
     return adv * scale * sx;
 }
 
-static float game_text(uint8_t *m, int w, int h, const char *s, float px, float sx,
+float game_text(uint8_t *m, int w, int h, const char *s, float px, float sx,
                        float x, float base)
 {
     float k = px * 0.66f / s_cap_h, x0 = x;     /* output pixels a texel */
@@ -678,7 +697,15 @@ static float game_text(uint8_t *m, int w, int h, const char *s, float px, float 
                     float u = c[0] + (X + 0.5f - x) / (k * sx), v = c[1] + (Y + 0.5f - top) / k;
                     if (u < c[0] || u > c[2] || v < c[1] || v > c[3])
                         continue;
-                    float a = sample_ink(t, u, v);
+                    /* a pack's larger picture of the font, more of its texels than output pixels: several read
+                     * across the pixel, not one (one would miss parts of the strokes) */
+                    float a = 0;
+                    const float r = (float)s_gf[t].iw / s_gf[t].w, rv = (float)s_gf[t].ih / s_gf[t].h;
+                    const int nx = r > k * sx ? (int)fminf(ceilf(r / (k * sx)), 4) : 1, ny = rv > k ? (int)fminf(ceilf(rv / k), 4) : 1;
+                    for (int j = 0; j < ny; j++)
+                        for (int i = 0; i < nx; i++)
+                            a += sample_ink(t, u + ((i + 0.5f) / nx - 0.5f) / (k * sx), v + ((j + 0.5f) / ny - 0.5f) / k);
+                    a /= nx * ny;
                     uint8_t b = (uint8_t)lroundf(fminf(a, 1.0f) * 255);
                     if (b > m[Y * w + X])
                         m[Y * w + X] = b;
@@ -690,7 +717,7 @@ static float game_text(uint8_t *m, int w, int h, const char *s, float px, float 
 
 /* Coverage of text into m (w x h, 0-255, max), the baseline at (x, base),
  * px tall, squeezed sideways by sx. Returns the advance. */
-static float draw_text(uint8_t *m, int w, int h, const stbtt_fontinfo *f,
+float draw_text(uint8_t *m, int w, int h, const stbtt_fontinfo *f,
                        const char *s, float px, float sx, float x, float base)
 {
     {   /* Hurricane x2.1: in Chinese while the game's text is */
@@ -726,7 +753,12 @@ static float draw_text(uint8_t *m, int w, int h, const stbtt_fontinfo *f,
     return x - x0;
 }
 
-static float text_width(const stbtt_fontinfo *f, const char *s, float px, float sx)
+int ngb_pt_init_font(stbtt_fontinfo *info, const unsigned char *data, int offset)
+{
+    return stbtt_InitFont(info, data, offset);
+}
+
+float text_width(const stbtt_fontinfo *f, const char *s, float px, float sx)
 {
     {
         const char *z = ngb_zh(s);
@@ -818,15 +850,6 @@ static void tab_word(uint8_t *m, int mw, int mh, float cx, float cy, float bw, f
             if (n && X >= 0 && Y >= 0 && X < mw && Y < mh)
                 m[Y * mw + X] = (uint8_t)(sum / n);
         }
-}
-
-static inline uint32_t mix(uint32_t c, uint32_t rgb, float a)
-{
-    int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-    r += (int)lroundf(((int)(rgb >> 16 & 255) - r) * a);
-    g += (int)lroundf(((int)(rgb >> 8 & 255) - g) * a);
-    b += (int)lroundf(((int)(rgb & 255) - b) * a);
-    return (c & 0xFF000000u) | (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
 }
 
 static inline float luma(uint32_t c)
@@ -921,7 +944,7 @@ static void make_plate(uint32_t *px, int w, int h)
             px[i] = mix(px[i], 0x14141A, m[i] / 255.0f);
 }
 
-static void box_blur(float *v, int w, int h, int r)
+void box_blur(float *v, int w, int h, int r)
 {
     float *t = malloc(sizeof *t * w * h);
     for (int pass = 0; pass < 3; pass++) {
@@ -979,12 +1002,14 @@ static struct {
     int rows, chosen, strip;
     float x1;
 } s_anim_src;
-/* the strip's band of texel rows (stopped above the Up scroll arrow at L_Y0 - 19), and the strip there without its
- * words (they fade in as it comes) */
+/* the strip's band of texel rows, down to the foot of the shadow it casts (stopped at the Up scroll arrow, its
+ * shadow's last rows stayed where they were as the strip came in; the arrow, there once a row is chosen, is not
+ * up while the strip or the rows slide), and the strip there without its words (they fade in as it comes) */
 #define AN_STRIP_Y0 ((int)(MY(STRIP_YM - 2) * ((float)PAGE_TW / PAGE_W)))
-#define AN_STRIP_Y1 ((int)(MY(L_Y0 - 19) * ((float)PAGE_TW / PAGE_W)))
+#define AN_STRIP_Y1 ((int)(MY(STRIP_YM + 41) * ((float)PAGE_TW / PAGE_W)))
 #define AN_STRIP_MAX_H 96
 static uint32_t s_strip_bare[PAGE_TW * AN_STRIP_MAX_H];
+static unsigned s_strip_bare_gen;      /* (counted at each copy: the slide's texture of it made again) */
 
 static void page_fill(uint32_t *px, float x, float y, float w, float h,
                       uint32_t rgb, float a0, float a1)
@@ -1003,6 +1028,7 @@ static void page_fill(uint32_t *px, float x, float y, float w, float h,
 
 /* Text on the page; squeezed sideways down to min_sx before it is made smaller to fit (1: only smaller) */
 static float s_text_wide = 1.0f;       /* letters wider than the font's (the pause pages': as wide as the game's) */
+static int s_text_shadow;              /* texels: a black copy of the letters that far down and right, under them */
 static void page_text_sx(uint32_t *px, uint8_t *m, const char *s, float x, float base,
                          float size, uint32_t rgb, int align, float min_sx)
 {
@@ -1032,6 +1058,24 @@ static void page_text_sx(uint32_t *px, uint8_t *m, const char *s, float x, float
     for (int Y = R0 - 1; Y < R1; Y++)
         memset(m + Y * PAGE_TW + C0 - 1, 0, (size_t)(C1 - C0 + 1));
     draw_text(m, PAGE_TW, PAGE_TH, &s_font_body, s, size * k, sx, X, base * k);
+    if (s_text_shadow > 0) {                   /* (page_text_sh: its black copy from the same letters, moved) */
+        const int sd = s_text_shadow;
+        for (int pass = 0; pass < 2; pass++) { /* its soft edge, then its letters */
+            const int o = sd + (pass ? 0 : 1);
+            const float f = pass ? 1.0f : 0.6f;
+            for (int Y = R0 - 1 + o; Y < R1 + o && Y < PAGE_TH; Y++)
+                for (int Xp = C0 - 1 + o; Xp < C1 + o && Xp < PAGE_TW; Xp++) {
+                    uint8_t v = m[(Y - o) * PAGE_TW + Xp - o];
+                    if (v) {
+                        uint32_t c = px[Y * PAGE_TW + Xp];
+                        float ca = (c >> 24) / 255.0f, a = v / 255.0f * f;
+                        float oa = a + ca * (1 - a);
+                        uint32_t mm = oa > 0 ? mix(c, 0x000000, a / oa) : 0;
+                        px[Y * PAGE_TW + Xp] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
+                    }
+                }
+        }
+    }
     /* A soft dark edge under the letters, as the game's text has. */
     for (int Y = R0; Y < R1; Y++)
         for (int Xp = C0; Xp < C1; Xp++) {
@@ -1121,10 +1165,10 @@ static void page_text_fit(uint32_t *px, uint8_t *m, const char *t, float x, floa
     page_text(px, m, t, x, base, size, rgb, align);
 }
 
-static int picture_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, const char *name,
-                        float at[4]);
-static void key_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, int in);
 static int s_plates_options;            /* the page drawn is over the Options menu (ov_draw), not the pause menu */
+static void page_upload(const uint32_t *px);   /* the page drawn, to its texture's tiles */
+static int pgt_ready(void);
+static int sl_ready(void);
 static void sel_glow(int focused);   /* the chosen row's blue, and the category's (below) */
 /* The chosen category's name on the strip, while the page has the pad: as the game's sub-page's name while its
  * list is chosen, white letters over the game's own violet haze (sprite HEAD_GLOW), the haze pulsing with the
@@ -1145,7 +1189,7 @@ static void gh_upload(void);
  * strip the sub-pages' names are on (0x183, 0x185 stretched, 0x184), and 0x1F1, the plate with the arrow under a
  * list longer than it shows (turned over above it). Their texels are read once (the pause menu has them loaded
  * while its pages are drawn) and laid onto the page's texture. */
-static uint32_t sprite_def(uint32_t id);
+
 typedef struct { uint32_t id; uint32_t *px; int w, h; float u0, v0, u1, v1; } Piece;
 
 int ngb_spr_sprite(const char *name, uint32_t **px, int *w, int *h, float uv[4]);   /* src/quick_ui.c */
@@ -1229,6 +1273,20 @@ static void page_piece(uint32_t *px, uint32_t id, float x, float y, float w, flo
     if (Y0 < 0) Y0 = 0;
     if (X1 > PAGE_TW) X1 = PAGE_TW;
     if (Y1 > PAGE_TH) Y1 = PAGE_TH;
+    /* (each column's texels and weight worked out once, not for every texel) */
+    static int cx0[PAGE_TW], cx1[PAGE_TW];
+    static float cax[PAGE_TW];
+    static uint8_t cin[PAGE_TW];
+    for (int X = X0; X < X1; X++) {
+        float fx = ((X + 0.5f) / k - x) / w;
+        cin[X] = fx >= 0 && fx <= 1;
+        float tx = (u0 + (u1 - u0) * fx) * g->w - 0.5f;
+        int ix = (int)floorf(tx);
+        cax[X] = tx - ix;
+        cx0[X] = ix < 0 ? 0 : ix >= g->w ? g->w - 1 : ix;
+        cx1[X] = ix + 1 < 0 ? 0 : ix + 1 >= g->w ? g->w - 1 : ix + 1;
+    }
+    const float tint[3] = { bright * s_tint[0], bright * s_tint[1], bright * s_tint[2] };
     for (int Y = Y0; Y < Y1; Y++) {
         float fy = ((Y + 0.5f) / k - y) / h;
         if (fy < 0 || fy > 1)
@@ -1236,37 +1294,42 @@ static void page_piece(uint32_t *px, uint32_t id, float x, float y, float w, flo
         if (flip)
             fy = 1 - fy;
         float ty = (v0 + (v1 - v0) * fy) * g->h - 0.5f;
+        const int iy = (int)floorf(ty);
+        const float ay = ty - iy;
+        const int sy0 = iy < 0 ? 0 : iy >= g->h ? g->h - 1 : iy, sy1 = iy + 1 < 0 ? 0 : iy + 1 >= g->h ? g->h - 1 : iy + 1;
+        const uint32_t *r0 = g->px + (size_t)sy0 * g->w, *r1 = g->px + (size_t)sy1 * g->w;
+        uint32_t *dst = px + (size_t)Y * PAGE_TW;
         for (int X = X0; X < X1; X++) {
-            float fx = ((X + 0.5f) / k - x) / w;
-            if (fx < 0 || fx > 1)
+            if (!cin[X])
                 continue;
-            float tx = (u0 + (u1 - u0) * fx) * g->w - 0.5f;
-            int ix = (int)floorf(tx), iy = (int)floorf(ty);
-            float ax = tx - ix, ay = ty - iy, acc[4] = { 0, 0, 0, 0 };
-            for (int j = 0; j < 2; j++)
-                for (int i = 0; i < 2; i++) {
-                    int sx = ix + i, sy = iy + j;
-                    sx = sx < 0 ? 0 : sx >= g->w ? g->w - 1 : sx;
-                    sy = sy < 0 ? 0 : sy >= g->h ? g->h - 1 : sy;
-                    uint32_t c = g->px[sy * g->w + sx];
-                    float wgt = (i ? ax : 1 - ax) * (j ? ay : 1 - ay), a = (c >> 24) / 255.0f * wgt;
-                    acc[0] += a;
-                    acc[1] += (c >> 16 & 255) * a;
-                    acc[2] += (c >> 8 & 255) * a;
-                    acc[3] += (c & 255) * a;
-                }
+            const float ax = cax[X];
+            const uint32_t c4[4] = { r0[cx0[X]], r0[cx1[X]], r1[cx0[X]], r1[cx1[X]] };
+            const float wg[4] = { (1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay };
+            float acc[4] = { 0, 0, 0, 0 };
+            for (int q = 0; q < 4; q++) {
+                const uint32_t c = c4[q];
+                const float a = (c >> 24) * (1 / 255.0f) * wg[q];
+                acc[0] += a;
+                acc[1] += (c >> 16 & 255) * a;
+                acc[2] += (c >> 8 & 255) * a;
+                acc[3] += (c & 255) * a;
+            }
             if (acc[0] <= 0.002f)
                 continue;
-            float a = acc[0] > 1 ? 1 : acc[0];
+            const float a = acc[0] > 1 ? 1 : acc[0], inv = 1 / acc[0];
             uint32_t rgb = 0;
             for (int c = 0; c < 3; c++) {
-                float v = acc[1 + c] / acc[0] * bright * s_tint[c];
+                float v = acc[1 + c] * inv * tint[c];
                 rgb = rgb << 8 | (uint32_t)(v > 255 ? 255 : v);
             }
-            uint32_t d = px[Y * PAGE_TW + X];
+            const uint32_t d = dst[X];
+            if (!(d >> 24)) {                          /* (onto nothing: as it is) */
+                dst[X] = (uint32_t)lroundf(a * 255) << 24 | rgb;
+                continue;
+            }
             float da = (d >> 24) / 255.0f, oa = a + da * (1 - a);
             uint32_t mm = mix(d, rgb, a / oa);
-            px[Y * PAGE_TW + X] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
+            dst[X] = (uint32_t)lroundf(oa * 255) << 24 | (mm & 0xFFFFFF);
         }
     }
 }
@@ -1558,8 +1621,10 @@ static void page_text_sh(uint32_t *px, uint8_t *m, const char *t, float x, float
     if (maxw <= 0)
         maxw = 4096;
     s_text_wide = s_sh_wide > 0 ? s_sh_wide : s_plates_options ? 1.0f : 1.06f;
-    page_text_fit(px, m, t, x + d, base + d, size, 0x000000, align, maxw / s_text_wide);
+    /* (the shadow from the letters' own mask, d to the nearest texel: the letters rasterized once, not twice) */
+    s_text_shadow = (int)lroundf(d * ((float)PAGE_TW / PAGE_W));
     page_text_fit(px, m, t, x, base, size, rgb, align, maxw / s_text_wide);
+    s_text_shadow = 0;
     s_text_wide = 1.0f;
 }
 
@@ -1897,6 +1962,31 @@ static void draw_page(int focused, int cat, int row)
     const int plates = piece_ok(0) && piece(0x187) && piece(0x186);
     s_glow_on = 0;
     s_more[0] = s_more[1] = 0;
+    /* The strip as drawn last, kept: drawn again only when what it shows changes (the category, the cursor on the
+     * page or not, the categories shown), not at each move along the rows */
+    #define SC_ROWS 80                                 /* (its texel rows: above the rows' plates) */
+    static struct {
+        int valid, key[8];
+        uint32_t px[PAGE_TW * SC_ROWS];
+        float cat_x[CATS][2], head[2], head_cx, head_tw;
+        int head_on, head_w, head_h;
+    } sc;
+    int sc_key[8] = { cat, focused, s_plates_options, plates, plate_kind(), s_game_font, 0, (int)(s_cap_h * 1000) };
+    for (int c = 0; c < CATS; c++)
+        sc_key[6] |= cat_shown(c) << c;
+    sc_key[6] |= (focused && gh_ready()) << 16;
+    if (sc.valid && !memcmp(sc.key, sc_key, sizeof sc_key)) {
+        memcpy(px, sc.px, sizeof sc.px);
+        memcpy(s_cat_x, sc.cat_x, sizeof s_cat_x);
+        s_head[0] = sc.head[0];
+        s_head[1] = sc.head[1];
+        s_head_cx = sc.head_cx;
+        s_head_tw = sc.head_tw;
+        s_head_on = sc.head_on;
+        s_head_w = sc.head_w;
+        s_head_h = sc.head_h;
+        goto strip_done;
+    }
     /* The words at the size of the game's (the Weapon page's), or smaller until they fit with a fair gap */
     const float x0 = MX(86 + 16), room = MX(STRIP_X1M - 60) - x0;
     /* (as the game's sub-pages' names, measured on its Info page: its menu font a texel to a menu unit tall and
@@ -1953,6 +2043,7 @@ static void draw_page(int focused, int cat, int row)
     const int strip_h = AN_STRIP_Y1 - AN_STRIP_Y0;
     if (strip_h > 0 && strip_h <= AN_STRIP_MAX_H)
         memcpy(s_strip_bare, px + (size_t)AN_STRIP_Y0 * PAGE_TW, sizeof *px * PAGE_TW * (size_t)strip_h);
+    s_strip_bare_gen++;
     /* (the baseline: the game's letters' cells from 125.5 down, their capitals' foot that far in) */
     const float sbase = s_game_font && s_cap_h > 0 ? MY(125.5f + (s_cap_top + s_cap_h) * fs * 0.66f * PG_S / s_cap_h)
                                                    : MY(STRIP_YM + 22);
@@ -2006,6 +2097,18 @@ static void draw_page(int focused, int cat, int row)
         x += w + gap;
     }
 
+    memcpy(sc.px, px, sizeof sc.px);
+    memcpy(sc.key, sc_key, sizeof sc_key);
+    memcpy(sc.cat_x, s_cat_x, sizeof s_cat_x);
+    sc.head[0] = s_head[0];
+    sc.head[1] = s_head[1];
+    sc.head_cx = s_head_cx;
+    sc.head_tw = s_head_tw;
+    sc.head_on = s_head_on;
+    sc.head_w = s_head_w;
+    sc.head_h = s_head_h;
+    sc.valid = 1;
+strip_done:
     s_anim_src.px = px;
     s_anim_src.strip = 1;
     if (cat == CAT_CTL) {
@@ -2013,7 +2116,7 @@ static void draw_page(int focused, int cat, int row)
         s_anim_src.rows = CTL_SHOWN;
         s_anim_src.chosen = focused && row >= s_ctl_top && row < s_ctl_top + CTL_SHOWN ? row - s_ctl_top : -1;
         s_anim_src.x1 = PAGE_W;
-        upload(&s_tex[2], px);
+        page_upload(px);
         return;
     }
     s_anim_src.rows = SET_SHOWN;
@@ -2038,6 +2141,21 @@ static void draw_page(int focused, int cat, int row)
         if (!plates && sel)
             page_fill(px, MX(L_X0), y + 2, MX(SET_X1M) - MX(L_X0), MU(L_PITCH) - 4, 0x6E64DC, 0.85f, 0.05f);
         value_text(set, val, sizeof val);
+        if (set == S_MONITOR) {                        /* (a long name cut, "..." ending it, not made smaller) */
+            const float k = (float)PAGE_TW / PAGE_W;
+            size_t n = strlen(val);
+            while (n > 3 && text_width(&s_font_body, val, L_TEXT * 0.92f * k, 1.0f) * 1.06f / k > MU(SET_VAL_W)) {
+                if (!strcmp(val + n - 3, "..."))
+                    n -= 3;
+                if (n) n--;
+                while (n && (val[n - 1] == ' ' || val[n - 1] == '.'))
+                    n--;
+                if (n > sizeof val - 4)
+                    n = sizeof val - 4;
+                memcpy(val + n, "...", 4);
+                n += 3;
+            }
+        }
         const float vc = MX(SET_VAL_XM) + (sel ? MU(12) : 0);   /* (the chosen plate is further right) */
         const float nx = MX(L_TEXT_X) + (sel ? SEL_DX : 0);
         float ax = 0, nw = MX(SET_VAL_XM - SET_VAL_W / 2 - 14) + (sel ? MU(12) : 0) - nx;   /* (the name's room) */
@@ -2074,7 +2192,7 @@ static void draw_page(int focused, int cat, int row)
         page_more_at(px, mid, MY(L_Y0 + SET_SHOWN * L_PITCH + 4), 0);
     if (focused && row >= 0 && row < n)
         page_desc(px, m, s_help[s_cat_rows[cat][row]]);
-    upload(&s_tex[2], px);
+    page_upload(px);
 }
 
 
@@ -2090,12 +2208,17 @@ static void draw_page(int focused, int cat, int row)
  * (SIL Open Font License). Put back once the main menu is. */
 int ngb_recomp_menu_active(void);   /* src/pc_menu.c */
 void ngb_recomp_menu_seen(void);
-static uint32_t sprite_def(uint32_t id);
+
 
 #define RP_HEADER 0x23D
 #define RP_LABEL0 0x248
 #define RP_LABELS 6
 #define RP_WORDS 6
+#ifdef __ANDROID__
+static GuestTex s_rp_saves;
+uint32_t s_saves_def, s_saves_entry;
+static void rp_saves_reset(void);
+#endif
 static const char *const s_rp_word[RP_WORDS] = { "GRAPHICS SETTINGS", "DISPLAY SETTINGS", "SOUND SETTINGS",
                                                  "GAMEPLAY", "CHEATS", "CONTROLS" };
 
@@ -2105,7 +2228,7 @@ static struct {
     uint32_t orig;                /* the game's header pointer in the texture table */
 } s_rp[2];                        /* 0 the header, 1 the words */
 static float s_rp_uv[RP_LABELS][2], s_rp_orig_uv[RP_LABELS][2];
-static stbtt_fontinfo s_font_bold;
+stbtt_fontinfo s_font_bold;
 
 /* The letters of the picture px (w x h) between columns x0 and x1: the
  * rows of their capitals (bright texels), the colour of each row, and their
@@ -2253,6 +2376,32 @@ static int rp_make_words(uint32_t hdr, uint32_t pal)
     int ok = x < w - 8 && (s_rp[1].t.hdr || make_texture(&s_rp[1].t, w, h, MEM32(hdr + 0xC) & 0xFF));
     if (ok)
         upload(&s_rp[1].t, px);
+#ifdef __ANDROID__
+    if (ok && !s_saves_def) {
+        int sw_tex = 256;
+        uint32_t *spx = calloc((size_t)sw_tex * h, sizeof *spx);
+        if (spx) {
+            int sw = styled_word(spx, sw_tex, h, &s_font_body, "SAVES", sx, 4, &st, 1);
+            if (sw > 0 && 4 + sw + 2 < sw_tex && make_texture(&s_rp_saves, sw_tex, h, MEM32(hdr + 0xC) & 0xFF)) {
+                upload(&s_rp_saves, spx);
+                uint32_t entry = xbox_HeapAlloc(8, 8);
+                uint32_t def = xbox_HeapAlloc(0x18, 8);
+                if (entry && def) {
+                    MEM32(entry) = s_rp_saves.hdr;
+                    MEM32(entry + 4) = s_rp_saves.hdr;
+                    memcpy((void *)XBOX_PTR(def), (void *)XBOX_PTR(dexit), 0x18);
+                    MEMF(def) = 4.0f / sw_tex;
+                    MEMF(def + 8) = (float)(4 + sw + 2) / sw_tex;
+                    MEM32(def + 0x10) = SAVES_TEX;
+                    MEM16(def + 0x14) = (uint16_t)sw_tex;
+                    s_saves_entry = entry;
+                    s_saves_def = def;
+                }
+            }
+            free(spx);
+        }
+    }
+#endif
     free(px);
     free(ref);
     return ok;
@@ -2261,7 +2410,7 @@ static int rp_make_words(uint32_t hdr, uint32_t pal)
 /* The category column (sub_0021B380) draws six rows, each its plates then
  * its word: ours are five, so what comes after our last word (0x24C) until
  * the game's sixth (0x24D) is not drawn. */
-static int rp_skip(uint32_t id)
+int rp_skip(uint32_t id)
 {
     static int after;
     if (RP_WORDS >= RP_LABELS)                        /* six: the game's six rows, all drawn */
@@ -2280,7 +2429,7 @@ static int rp_skip(uint32_t id)
 void ngb_recomp_pictures_off(void);
 
 /* Each sprite the game queues while RECOMP SETTINGS is open: ours in place. */
-static void rp_check(uint32_t id)
+void rp_check(uint32_t id)
 {
     if (id != RP_HEADER && (id < RP_LABEL0 || id >= RP_LABEL0 + RP_LABELS))
         return;
@@ -2347,841 +2496,11 @@ void ngb_recomp_pictures_off(void)
             MEMF(d + 8) = s_rp_orig_uv[i][1];
         }
     }
+#ifdef __ANDROID__
+    rp_saves_reset();
+#endif
 }
 
-/* ---------- keyboard prompts ---------- */
-
-/* While the keyboard and mouse are in use (xboxrecomp's
- * xbox_InputKeyboardActive), the game's button icons -- one 128x32 texture,
- * X Y B A L R in 21x23 cells (sprites 5-10) -- are keys and mouse buttons
- * instead: keycaps made from the game's own art (src/game_prompts.c), drawn
- * at KS times the texture's size. In play the keys and buttons bound to the
- * actions (src/bindings.c); in the menus the mouse buttons (choose, back), K,
- * Space, Shift and Q. A key the set has no picture of: a blank key with the
- * key's name. Until the game's art is read, or if it cannot be, every prompt
- * is typed: the key's or button's name on a plain dark key (typed_icon). */
-int xbox_InputKeyboardActive(void);
-int ngb_menu_up(void);
-
-#include <SDL_scancode.h>
-#include <SDL_timer.h>
-#include "game_prompts.h"         /* the prompts made from the game's own art */
-
-#define KC_W 128
-#define KC_H 32
-#define KC_CELL_W 21
-#define KC_CELL_H 23
-#define KS 4                      /* the icons drawn at 4x the game's texture */
-
-/* The picture's name for an input (src/bindings.h), or NULL: none in the set -- also for keys a picture would
- * show the same as another's (Mouse 4 and 5, the right-hand Shift, Ctrl, Alt and Windows keys, the keypad's):
- * key_icon writes their names on a blank key instead. */
-static const char *key_picture(int in)
-{
-    static char name[40];
-    if (in & BIND_MOUSE) {
-        int b = in & 0xFF;
-        return b == 1 ? "Mouse_Left_Key_Dark" : b == 2 ? "Mouse_Middle_Key_Dark" : b == 3 ? "Mouse_Right_Key_Dark"
-                                                                                       : NULL;
-    }
-    if (in >= SDL_SCANCODE_A && in <= SDL_SCANCODE_Z) {
-        snprintf(name, sizeof name, "%c_Key_Dark", 'A' + (in - SDL_SCANCODE_A));
-        return name;
-    }
-    if (in >= SDL_SCANCODE_1 && in <= SDL_SCANCODE_0) {
-        snprintf(name, sizeof name, "%d_Key_Dark", in == SDL_SCANCODE_0 ? 0 : 1 + (in - SDL_SCANCODE_1));
-        return name;
-    }
-    if (in >= SDL_SCANCODE_F1 && in <= SDL_SCANCODE_F12) {
-        snprintf(name, sizeof name, "F%d_Key_Dark", 1 + (in - SDL_SCANCODE_F1));
-        return name;
-    }
-    switch (in) {
-    case SDL_SCANCODE_SPACE:        return "Space_Key_Dark";
-    case SDL_SCANCODE_LSHIFT:       return "Shift_Key_Dark";
-    case SDL_SCANCODE_LCTRL:        return "Ctrl_Key_Dark";
-    case SDL_SCANCODE_LALT:         return "Alt_Key_Dark";
-    case SDL_SCANCODE_TAB:          return "Tab_Key_Dark";
-    case SDL_SCANCODE_ESCAPE:       return "Esc_Key_Dark";
-    case SDL_SCANCODE_RETURN:       return "Enter_Key_Dark";
-    case SDL_SCANCODE_BACKSPACE:    return "Backspace_Key_Dark";
-    case SDL_SCANCODE_CAPSLOCK:     return "Caps_Lock_Key_Dark";
-    case SDL_SCANCODE_DELETE:       return "Del_Key_Dark";
-    case SDL_SCANCODE_INSERT:       return "Insert_Key_Dark";
-    case SDL_SCANCODE_HOME:         return "Home_Key_Dark";
-    case SDL_SCANCODE_END:          return "End_Key_Dark";
-    case SDL_SCANCODE_PAGEUP:       return "Page_Up_Key_Dark";
-    case SDL_SCANCODE_PAGEDOWN:     return "Page_Down_Key_Dark";
-    case SDL_SCANCODE_UP:           return "Arrow_Up_Key_Dark";
-    case SDL_SCANCODE_DOWN:         return "Arrow_Down_Key_Dark";
-    case SDL_SCANCODE_LEFT:         return "Arrow_Left_Key_Dark";
-    case SDL_SCANCODE_RIGHT:        return "Arrow_Right_Key_Dark";
-    case SDL_SCANCODE_MINUS:        return "Minus_Key_Dark";
-    case SDL_SCANCODE_KP_PLUS:      return "Plus_Key_Dark";
-    case SDL_SCANCODE_LEFTBRACKET:  return "Bracket_Left_Key_Dark";
-    case SDL_SCANCODE_RIGHTBRACKET: return "Bracket_Right_Key_Dark";
-    case SDL_SCANCODE_SEMICOLON:    return "Semicolon_Key_Dark";
-    case SDL_SCANCODE_APOSTROPHE:   return "Quote_Key_Dark";
-    case SDL_SCANCODE_SLASH:        return "Slash_Key_Dark";
-    case SDL_SCANCODE_GRAVE:        return "Tilda_Key_Dark";
-    case SDL_SCANCODE_COMMA:        return "Mark_Left_Key_Dark";
-    case SDL_SCANCODE_PERIOD:       return "Mark_Right_Key_Dark";
-    case SDL_SCANCODE_NUMLOCKCLEAR: return "Num_Lock_Key_Dark";
-    case SDL_SCANCODE_PRINTSCREEN:  return "Print_Screen_Key_Dark";
-    case SDL_SCANCODE_LGUI:         return "Win_Key_Dark";
-    default:                        return NULL;
-    }
-}
-
-/* What the pictures are made from: 1 once the game's own art is read (src/game_prompts.c: the prompts made
- * from it), 0 the typed ones meanwhile. Part of each generation below, so what was typed is made again. */
-static unsigned pic_gen(void)
-{
-    return ngb_bind_generation() * 2u + (unsigned)ngb_gp_ready();
-}
-
-static int picture_into(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, uint8_t *img,
-                        int iw, int ih, int whole, float at[4]);
-
-/* A plain dark key over the box (ox, oy, w, h), its corners rounded, over what is there: the typed prompts'
- * (until the game's art is read) */
-static void typed_key(uint32_t *px, int pw, int ph, float ox, float oy, float w, float h)
-{
-    float r = fminf(w, h) * 0.2f, cx = ox + w / 2, cy = oy + h / 2, edge = fmaxf(1.0f, fminf(w, h) * 0.05f);
-    for (int Y = (int)floorf(oy); Y < (int)ceilf(oy + h) && Y < ph; Y++)
-        for (int X = (int)floorf(ox); X < (int)ceilf(ox + w) && X < pw; X++) {
-            if (X < 0 || Y < 0)
-                continue;
-            float dx = fmaxf(0, fabsf(X + 0.5f - cx) - (w / 2 - r)), dy = fmaxf(0, fabsf(Y + 0.5f - cy) - (h / 2 - r));
-            float sd = sqrtf(dx * dx + dy * dy) - r;            /* (negative inside) */
-            float a = fminf(1, fmaxf(0, 0.5f - sd));
-            if (a <= 0)
-                continue;
-            uint32_t c = -sd < edge ? 0x5A5A64 : 0x26262B;      /* a lighter rim */
-            uint32_t d = px[Y * pw + X];
-            float da = (d >> 24) / 255.0f, oa = a + da * (1 - a);
-            uint32_t m = oa > 0 ? mix(d, c, a / oa) : c;
-            px[Y * pw + X] = (uint32_t)lroundf(oa * 255) << 24 | (m & 0xFFFFFF);
-        }
-}
-
-/* The typed prompts' short names: a key's or button's full name ("Mouse Left", "Backspace", "Left Shift") is
- * unreadable at a prompt's size, so the usual abbreviations; the names already short stay. */
-static const char *typed_short(const char *label)
-{
-    static const struct { const char *from, *to; } k[] = {
-        { "Mouse Left", "LMB" }, { "Mouse Right", "RMB" }, { "Mouse Middle", "MMB" }, { "Mouse 4", "M4" },
-        { "Mouse 5", "M5" }, { "Return", "Enter" }, { "Keypad Enter", "Enter" }, { "Backspace", "Bksp" },
-        { "Escape", "Esc" }, { "Left Shift", "Shift" }, { "Right Shift", "Shift" }, { "Left Ctrl", "Ctrl" },
-        { "Right Ctrl", "Ctrl" }, { "Left Alt", "Alt" }, { "Right Alt", "Alt" }, { "Left GUI", "Win" },
-        { "Right GUI", "Win" }, { "CapsLock", "Caps" }, { "Delete", "Del" }, { "Insert", "Ins" },
-        { "PageUp", "PgUp" }, { "PageDown", "PgDn" }, { "Numlock", "Num" }, { "PrintScreen", "PrtSc" },
-        { "ScrollLock", "ScrLk" }, { "Pause", "Pause" }, { "Application", "Menu" }, { "Select", "Sel" },
-        { "L Stick", "LS" }, { "R Stick", "RS" }, { "D-Pad Up", "Up" }, { "D-Pad Down", "Down" },
-        { "D-Pad Left", "Left" }, { "D-Pad Right", "Right" },
-    };
-    static char kp[16];
-    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++)
-        if (!strcmp(label, k[i].from))
-            return k[i].to;
-    if (!strncmp(label, "Keypad ", 7) && strlen(label + 7) <= 2) {   /* "Keypad 8": "KP8" */
-        snprintf(kp, sizeof kp, "KP%s", label + 7);
-        return kp;
-    }
-    return label;
-}
-
-/* A PlayStation face button's symbol for its typed name (0 none): 1 Cross, 2 Circle, 3 Square, 4 Triangle */
-static int typed_symbol_kind(const char *label)
-{
-    return !strcmp(label, "Cross") ? 1 : !strcmp(label, "Circle") ? 2 : !strcmp(label, "Square") ? 3
-         : !strcmp(label, "Triangle") ? 4 : 0;
-}
-
-static float seg_dist(float px_, float py_, float ax, float ay, float bx, float by)
-{
-    float vx = bx - ax, vy = by - ay, wx = px_ - ax, wy = py_ - ay;
-    float t = fmaxf(0, fminf(1, (wx * vx + wy * vy) / (vx * vx + vy * vy)));
-    float dx = wx - t * vx, dy = wy - t * vy;
-    return sqrtf(dx * dx + dy * dy);
-}
-
-/* The symbol drawn as a stroke in its colour (as on the pad) over the key at (ox, oy, dw, dh): far more
- * legible than its name at a prompt's size */
-static void typed_symbol(uint32_t *px, int pw, int ph, float ox, float oy, float dw, float dh, int kind)
-{
-    static const uint32_t col[5] = { 0, 0x8CB8F0, 0xF07878, 0xE89CD0, 0x48D8A8 };
-    float side = fminf(dw, dh), cx = ox + dw / 2, cy = oy + dh / 2, r = side * 0.27f, t = fmaxf(1.2f, side * 0.085f);
-    float tri[3][2] = { { cx, cy - r * 1.02f }, { cx + r * 1.05f, cy + r * 0.78f }, { cx - r * 1.05f, cy + r * 0.78f } };
-    float q = r * 0.82f, c = r * 0.8f;
-    for (int Y = (int)floorf(oy); Y < (int)ceilf(oy + dh) && Y < ph; Y++)
-        for (int X = (int)floorf(ox); X < (int)ceilf(ox + dw) && X < pw; X++) {
-            if (X < 0 || Y < 0)
-                continue;
-            float x = X + 0.5f, y = Y + 0.5f, d;
-            if (kind == 1)
-                d = fminf(seg_dist(x, y, cx - c, cy - c, cx + c, cy + c), seg_dist(x, y, cx - c, cy + c, cx + c, cy - c));
-            else if (kind == 2)
-                d = fabsf(sqrtf((x - cx) * (x - cx) + (y - cy) * (y - cy)) - r);
-            else if (kind == 3)
-                d = fabsf(fmaxf(fabsf(x - cx), fabsf(y - cy)) - q);
-            else
-                d = fminf(fminf(seg_dist(x, y, tri[0][0], tri[0][1], tri[1][0], tri[1][1]),
-                                seg_dist(x, y, tri[1][0], tri[1][1], tri[2][0], tri[2][1])),
-                          seg_dist(x, y, tri[2][0], tri[2][1], tri[0][0], tri[0][1]));
-            float a = fminf(1, fmaxf(0, t / 2 + 0.5f - d));
-            if (a > 0)
-                px[Y * pw + X] = (px[Y * pw + X] & 0xFF000000u) | (mix(px[Y * pw + X], col[kind], a) & 0xFFFFFF);
-        }
-}
-
-/* label in the set's light grey over the key at (ox, oy, dw, dh), as large as fits: its short name, squeezed
- * sideways before it is made smaller, and never below a size still read at a prompt's size (a long name may
- * then reach nearer the key's edges); a PlayStation face button its symbol */
-static void typed_label(uint32_t *px, int pw, int ph, float ox, float oy, float dw, float dh, const char *label)
-{
-    int sym = typed_symbol_kind(label);
-    if (sym) {
-        typed_symbol(px, pw, ph, ox, oy, dw, dh, sym);
-        return;
-    }
-    label = typed_short(label);
-    if (!s_font_bold.data && !stbtt_InitFont(&s_font_bold, ngb_font_label, 0))
-        return;
-    int game = s_game_font;
-    s_game_font = 0;
-    float side = fminf(dw, dh), size = side * 0.6f, sx = 1.0f, room = dw * 0.8f;
-    float tw = text_width(&s_font_bold, label, size, 1.0f);
-    if (tw > room) {                                   /* narrower first, down to 0.72 */
-        sx = fmaxf(0.72f, room / tw);
-        tw *= sx;
-    }
-    if (tw > room) {                                   /* then smaller, down to 0.42 of the key */
-        float k = fmaxf(0.42f / 0.6f, room / tw);
-        size *= k;
-        tw *= k;
-    }
-    if (tw > dw * 0.92f) {                             /* (a long name at the smallest: narrower again) */
-        sx *= dw * 0.92f / tw;
-        tw = dw * 0.92f;
-    }
-    int bx = (int)floorf(ox) - 2, by = (int)floorf(oy) - 2, bw = (int)ceilf(dw) + 4, bh = (int)ceilf(dh) + 4;
-    uint8_t *m = bw > 0 && bh > 0 ? calloc((size_t)bw * bh, 1) : NULL;   /* (the key's box only) */
-    if (m)
-        draw_text(m, bw, bh, &s_font_bold, label, size, sx, ox - bx + (dw - tw) / 2,
-                  oy - by + dh * 0.47f + size * 0.36f);
-    s_game_font = game;
-    for (int y = 0; m && y < bh; y++)
-        for (int x = 0; x < bw; x++) {
-            int X = bx + x, Y = by + y;
-            uint8_t v = m[y * bw + x];
-            if (v && X >= 0 && Y >= 0 && X < pw && Y < ph)
-                px[Y * pw + X] = (px[Y * pw + X] & 0xFF000000u) | (mix(px[Y * pw + X], 0xE4E4E4, v / 255.0f) & 0xFFFFFF);
-        }
-    free(m);
-}
-
-/* A typed prompt: label on a plain key over the box (x0, y0)-(x1, y1), square (wider for a longer label),
- * centred; where it went in at, as picture_icon */
-static void typed_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, const char *label,
-                       float at[4])
-{
-    float bw = x1 - x0, bh = y1 - y0, side = fminf(bw, bh) * 0.9f, w = side;
-    size_t n = typed_symbol_kind(label) ? 1 : strlen(typed_short(label));
-    if (n > 2)
-        w = fminf(bw, side * (n > 3 ? 1.6f : 1.3f));
-    at[0] = (x0 + x1 - w) / 2;
-    at[1] = (y0 + y1 - side) / 2;
-    at[2] = w;
-    at[3] = side;
-    typed_key(px, pw, ph, at[0], at[1], w, side);
-    typed_label(px, pw, ph, at[0], at[1], w, side, label);
-}
-
-/* A controller button's typed name from its picture's name (src/bindings.c's: "PS3_Cross", "Switch_LT",
- * "360_Left_Stick_Click"...), as the Controls page names the buttons */
-static void picture_label(const char *name, char *out, size_t n)
-{
-    static const struct { const char *pre, *from, *to; } k[] = {
-        { "Switch_", "LB", "L" }, { "Switch_", "RB", "R" }, { "Switch_", "LT", "ZL" }, { "Switch_", "RT", "ZR" },
-        { "Switch_", "Plus", "+" }, { "Switch_", "Minus", "-" },
-        { "PS3_", "Left_Stick_Click", "L3" }, { "PS3_", "Right_Stick_Click", "R3" },
-        { "", "Left_Stick_Click", "LS" }, { "", "Right_Stick_Click", "RS" },
-        { "", "Left_Stick", "L Stick" }, { "", "Right_Stick", "R Stick" },
-        { "", "Dpad_Up", "Up" }, { "", "Dpad_Down", "Down" }, { "", "Dpad_Left", "Left" }, { "", "Dpad_Right", "Right" },
-    };
-    const char *u = strchr(name, '_'), *b = u ? u + 1 : name;
-    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++)
-        if (!strncmp(name, k[i].pre, strlen(k[i].pre)) && !strcmp(b, k[i].from)) {
-            snprintf(out, n, "%s", k[i].to);
-            return;
-        }
-    snprintf(out, n, "%s", b);
-}
-
-/* A prompt picture into px (pw wide) over the box (x0, y0)-(x1, y1): the one made from the game's art (src/
- * game_prompts.c), its shape kept, centred, box filtered (straight alpha, over what is there); where it went in
- * at (ox, oy, w, h). A controller's button the game's art has not given (yet): typed. 0: no picture (a key's:
- * key_icon types it). */
-static int picture_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, const char *name,
-                        float at[4])
-{
-    const NgbPic *g = name ? ngb_gp_prompt(name) : NULL;
-    if (g)
-        return picture_into(px, pw, ph, x0, y0, x1, y1, g->px, g->w, g->h, 1, at);
-    if (!name || strstr(name, "_Key_Dark") || !strcmp(name, "Blank_Black_Normal"))
-        return 0;
-    char label[32];
-    picture_label(name, label, sizeof label);
-    typed_icon(px, pw, ph, x0, y0, x1, y1, label, at);
-    return 1;
-}
-
-/* A picture (iw x ih, RGBA) into px as picture_icon puts it; whole: its clear margin kept (made ones are
- * the game's cells), else cut off. Not freed: the made pictures are kept. */
-static int picture_into(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, uint8_t *img,
-                        int iw, int ih, int whole, float at[4])
-{
-    /* the picture without its clear margin, as large as fits, its shape kept */
-    int bx0 = iw, by0 = ih, bx1 = -1, by1 = -1;
-    if (whole) {
-        bx0 = by0 = 0;
-        bx1 = iw - 1;
-        by1 = ih - 1;
-    }
-    for (int v = 0; !whole && v < ih; v++)
-        for (int u = 0; u < iw; u++)
-            if (img[4 * (v * iw + u) + 3] > 8) {
-                if (u < bx0) bx0 = u;
-                if (u > bx1) bx1 = u;
-                if (v < by0) by0 = v;
-                if (v > by1) by1 = v;
-            }
-    if (bx1 < bx0)
-        return 0;
-    float bw = (float)(bx1 - bx0 + 1), bh = (float)(by1 - by0 + 1);
-    float k = fminf((x1 - x0) / bw, (y1 - y0) / bh), dw = bw * k, dh = bh * k;
-    float ox = (x0 + x1 - dw) / 2, oy = (y0 + y1 - dh) / 2;
-    at[0] = ox; at[1] = oy; at[2] = dw; at[3] = dh;
-    for (int Y = (int)oy; Y < (int)ceilf(oy + dh) && Y < ph; Y++)
-        for (int X = (int)ox; X < (int)ceilf(ox + dw) && X < pw; X++) {
-            if (X < 0 || Y < 0)
-                continue;
-            float u0 = bx0 + (X - ox) / k, u1 = bx0 + (X + 1 - ox) / k;
-            float v0 = by0 + (Y - oy) / k, v1 = by0 + (Y + 1 - oy) / k;
-            float acc[4] = { 0 }, nn = 0;
-            for (int v = (int)floorf(v0); v < (int)ceilf(v1); v++)
-                for (int u = (int)floorf(u0); u < (int)ceilf(u1); u++) {
-                    nn++;
-                    if (u < 0 || v < 0 || u >= iw || v >= ih)
-                        continue;
-                    const uint8_t *q = &img[4 * (v * iw + u)];
-                    float a = q[3] / 255.0f;
-                    acc[0] += q[0] * a; acc[1] += q[1] * a; acc[2] += q[2] * a; acc[3] += a;
-                }
-            if (!nn || acc[3] <= 0)
-                continue;
-            float a = acc[3] / nn;
-            uint32_t c = (uint32_t)lroundf(acc[0] / acc[3]) << 16 | (uint32_t)lroundf(acc[1] / acc[3]) << 8 |
-                         (uint32_t)lroundf(acc[2] / acc[3]);
-            uint32_t d = px[Y * pw + X];
-            float da = (d >> 24) / 255.0f, oa = a + da * (1 - a);
-            uint32_t m = oa > 0 ? mix(d, c, a / oa) : c;
-            px[Y * pw + X] = (uint32_t)lroundf(oa * 255) << 24 | (m & 0xFFFFFF);
-        }
-    return 1;
-}
-
-/* The input's picture into px (pw wide) over the box (x0, y0)-(x1, y1), square, centred (picture_icon); a
- * key the set lacks, a blank key with its name: in the game's letters where they have it, else typed; and
- * every key typed until the game's art is read. */
-static void key_icon(uint32_t *px, int pw, int ph, float x0, float y0, float x1, float y1, int in)
-{
-    float at[4];
-    if (picture_icon(px, pw, ph, x0, y0, x1, y1, key_picture(in), at))
-        return;
-    char label[64];
-    ngb_bind_input_name(in, label, sizeof label);
-    if (ngb_gp_ready()) {                              /* the key's name in the game's own letters */
-        const NgbPic *g = ngb_gp_key_label(label);
-        if (g && picture_into(px, pw, ph, x0, y0, x1, y1, g->px, g->w, g->h, 1, at))
-            return;
-        if (picture_icon(px, pw, ph, x0, y0, x1, y1, "Blank_Black_Normal", at)) {   /* the game's blank key */
-            typed_label(px, pw, ph, at[0], at[1], at[2], at[3], label);
-            return;
-        }
-    }
-    typed_icon(px, pw, ph, x0, y0, x1, y1, label, at);
-}
-
-static GuestTex s_kc[2];                  /* 0 in play, 1 in the menus */
-static int s_kc_made;                     /* 0 not yet, 1 made, -1 could not */
-static uint32_t s_kc_orig;                /* the game's texture header in the table */
-static unsigned s_kc_gen;                 /* the bindings play's icons were made from */
-
-static int kc_make(uint32_t fmt_low)
-{
-    static const int play_b[6] = { 2, 3, 1, 0, 6, 7 };   /* X Y B A L R */
-    int play[6];
-    for (int i = 0; i < 6; i++)
-        play[i] = ngb_bind_prompt(play_b[i]);
-    s_kc_gen = pic_gen();
-    /* in the menus the mouse: a left click chooses (where it points), a right click goes back */
-    static const int menu[6] = { BIND_MOUSE | 1, SDL_SCANCODE_K, BIND_MOUSE | 3, SDL_SCANCODE_SPACE,
-                                 SDL_SCANCODE_LSHIFT, SDL_SCANCODE_Q };
-    for (int t = 0; t < 2; t++) {
-        uint32_t *px = calloc(KC_W * KS * KC_H * KS, sizeof *px);
-        for (int i = 0; i < 6; i++) {
-            int in = t ? menu[i] : play[i];
-            float x = (float)(i * KC_CELL_W * KS);
-            if (in)
-                key_icon(px, KC_W * KS, KC_H * KS, x, 0, x + KC_CELL_W * KS, KC_CELL_H * KS, in);
-        }
-        int ok = s_kc[t].hdr || make_texture(&s_kc[t], KC_W * KS, KC_H * KS, fmt_low);
-        if (ok)
-            upload(&s_kc[t], px);
-        free(px);
-        if (!ok)
-            return 0;
-    }
-    return 1;
-}
-
-/* The tab row's first and last plates as last drawn (x0 y0 x1 y1, the
- * menu's 720x480), for the L and R plates' keys (kc_tab_keys). */
-static float s_tab_first[4], s_tab_last[4];
-static float s_tab_bright = 1, s_tab_alpha = 1;   /* the L plate's (sprite 0x16F): dimmed as an item is used (#215) */
-static void kc_tab_seen(uint32_t id, float x0, float y0, float x1, float y1, float bright, float alpha)
-{
-    float *r = id == 0x17B ? s_tab_first : s_tab_last;
-    r[0] = x0; r[1] = y0; r[2] = x1; r[3] = y1;
-    (void)bright; (void)alpha;
-    if (getenv("NGB_TAB_LOG")) {
-        static int n;
-        if (n++ % 120 == 0)
-            fprintf(stderr, "[TAB] %X at %.1f,%.1f-%.1f,%.1f bright %.2f alpha %.2f\n", id, x0, y0, x1, y1, bright, alpha);
-    }
-}
-
-/* The pause menu's L and R plates (in the tab row's own picture), on the
- * keyboard: Q and E keycaps over them, which change tabs in the menus
- * (src/keyboard.c); on a PlayStation pad its L2 and R2 (#113). Placed over
- * those plates. */
-#define TK_SPRITE (PT_SPRITE + 9)     /* + 0 Q / L2, + 1 E / R2 */
-#define TK_TEX    (PT_TEX + 9)
-static GuestTex s_tk[3];              /* 0 the keys, 1 the PlayStation buttons, 2 the Nintendo ones (ZL, ZR) */
-static uint32_t s_tk_entry, s_tk_defs;
-
-static int tk_ready(void)
-{
-    if (s_tk_defs)
-        return 1;
-    static int failed;
-    if (failed)
-        return 0;
-    for (int t = 0; t < 3; t++) {
-        uint32_t *px = calloc(64 * KS * 32 * KS, sizeof *px);
-        float at[4];
-        /* the prompts' keys (21 x 23 cells), larger */
-        if (t) {                  /* on a dark plate of their own: the pictures are wider than tall, the game's
-                                   * L and R plates square, and showed above and below them */
-            for (int i = 0; i < 2; i++) {
-                /* a rounded square a texel in from the cell's edges, its edge's pixels partly covered (no
-                 * steps along the corners once the texture is filtered down) */
-                float x0 = (float)(i * 32 * KS), r = 4.0f * KS, in = 1.0f, cw = 21.0f * KS, ch = 23.0f * KS;
-                for (int Y = 0; Y < 23 * KS; Y++)
-                    for (int X = 0; X < 21 * KS; X++) {
-                        float qx = X + 0.5f, qy = Y + 0.5f;
-                        float dx = fmaxf(0, fmaxf(in + r - qx, qx - (cw - in - r))),
-                              dy = fmaxf(0, fmaxf(in + r - qy, qy - (ch - in - r)));
-                        float a = fminf(1, fmaxf(0, r - sqrtf(dx * dx + dy * dy) + 0.5f));
-                        if (a > 0)
-                            px[Y * 64 * KS + (int)x0 + X] = (uint32_t)lroundf(a * 255) << 24 | 0x26262Bu;
-                    }
-                picture_icon(px, 64 * KS, 32 * KS, x0 + KS, KS, x0 + 20 * KS, 22 * KS,
-                             ngb_pad_picture(t, i ? XBOX_BUTTON_RTRIGGER : XBOX_BUTTON_LTRIGGER), at);
-            }
-        } else {
-            key_icon(px, 64 * KS, 32 * KS, 0, 0, 21 * KS, 23 * KS, SDL_SCANCODE_Q);
-            key_icon(px, 64 * KS, 32 * KS, 32 * KS, 0, 53 * KS, 23 * KS, SDL_SCANCODE_E);
-        }
-        if (!make_texture(&s_tk[t], 64 * KS, 32 * KS, 0x2A)) {
-            free(px);
-            failed = 1;
-            return 0;
-        }
-        upload(&s_tk[t], px);
-        free(px);
-    }
-    s_tk_entry = xbox_HeapAlloc(8, 8);
-    MEM32(s_tk_entry) = s_tk[0].hdr;
-    MEM32(s_tk_entry + 4) = s_tk[0].hdr;
-    uint32_t d = xbox_HeapAlloc(0x18 * 2, 8);
-    for (int i = 0; i < 2; i++, d += 0x18) {
-        MEMF(d) = i * 0.5f; MEMF(d + 4) = 0; MEMF(d + 8) = i * 0.5f + 21.0f / 64; MEMF(d + 12) = 23.0f / 32;
-        MEM32(d + 0x10) = TK_TEX;
-        MEM16(d + 0x14) = 64;                          /* the texture's size: a slice of it is drawn */
-        MEM16(d + 0x16) = 32;
-    }
-    s_tk_defs = d - 0x18 * 2;
-    return 1;
-}
-
-static void sprite(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, float sy, float bright, float alpha);
-static void sprite_rgba(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, float sy, float bright, float alpha,
-                        uint32_t argb);
-
-/* With the game's art read: Q and E drawn as the plates themselves (src/game_prompts.c: the plate's shape and
- * glow, the letter in its cut), 32 x 32 each at 4x, side by side */
-static GuestTex s_tq;
-static int s_tq_made;                 /* 0 not yet, 1 made, -1 could not */
-static unsigned s_tq_gen;             /* (made again when Button Resolution changes) */
-
-static int tq_ready(void)
-{
-    if (s_tq_made && (s_tq_made < 0 || s_tq_gen == pic_gen()))
-        return s_tq_made > 0;
-    s_tq_gen = pic_gen();
-    const NgbPic *q = ngb_gp_tab_key(0), *e = ngb_gp_tab_key(1);
-    s_tq_made = -1;
-    if (!q || !e || q->w != 32 * KS || q->h != 32 * KS || e->w != q->w || e->h != q->h ||
-        (!s_tq.hdr && !make_texture(&s_tq, 64 * KS, 32 * KS, 0x2A)))
-        return 0;
-    uint32_t *px = calloc(64 * KS * 32 * KS, sizeof *px);
-    if (!px)
-        return 0;
-    for (int i = 0; i < 2; i++) {
-        const uint8_t *c = (i ? e : q)->px;
-        for (int y = 0; y < 32 * KS; y++)
-            for (int x = 0; x < 32 * KS; x++, c += 4)
-                px[y * 64 * KS + i * 32 * KS + x] = (uint32_t)c[3] << 24 | (uint32_t)c[0] << 16 |
-                                                    (uint32_t)c[1] << 8 | c[2];
-    }
-    upload(&s_tq, px);
-    free(px);
-    s_tq_made = 1;
-    return 1;
-}
-
-/* The keys' cells in their texture: the made plates' (whole halves) or the embedded keys' (21 x 23) */
-static void tk_cells(int plates)
-{
-    for (int i = 0; i < 2; i++) {
-        uint32_t d = s_tk_defs + i * 0x18;
-        MEMF(d) = i * 0.5f;
-        MEMF(d + 4) = 0;
-        MEMF(d + 8) = i * 0.5f + (plates ? 0.5f : 21.0f / 64);
-        MEMF(d + 12) = plates ? 1.0f : 23.0f / 32;
-    }
-}
-
-static void kc_tab_keys(void)
-{
-    if (getenv("NGB_TAB_LOG")) {
-        static int n;
-        if (n++ % 120 == 0)
-            fprintf(stderr, "[TAB] tick: kbm %d first %.1f..%.1f\n", xbox_InputKeyboardActive(), s_tab_first[0], s_tab_first[2]);
-    }
-    int set = ngb_pad_set();      /* -1 the keys, 1 PlayStation, 2 Nintendo: their pictures; 0 the game's own plates
-                                   * (with Button Resolution High too: the Xbox's L and R are its plates) */
-    if (!set || s_tab_first[2] <= s_tab_first[0] || !tk_ready())
-        return;
-    int plates = ngb_gp_ready();
-    if (plates && set > 0)
-        return;                   /* a controller with the game's own art: its L and R plates as they are */
-    if (plates && !tq_ready())
-        plates = 0;
-    MEM32(s_tk_entry) = MEM32(s_tk_entry + 4) = plates ? s_tq.hdr : s_tk[set < 0 ? 0 : set].hdr;
-    tk_cells(plates);
-    /* Over the row's L and R plates, at their size: they stay at x 52..84 and 636..668 whichever tab is
-     * chosen (the tabs' plates between them grow and move), 44..76 high with the row at rest -- 18.5
-     * above the Weapon plate's centre, which follows the row as it slides in */
-    float cy = (s_tab_first[1] + s_tab_first[3]) / 2;
-    int y = (int)lroundf(cy - 18.5f);
-    if (getenv("NGB_TAB_LOG")) {
-        static int n;
-        if (n++ % 120 == 0)
-            fprintf(stderr, "[TAB] keys at y %d\n", y);
-    }
-    /* as bright as the row's plates, dimmed with them as an item is used (#215), and at their depth (0x1D6):
-     * under what the item's use draws over the menu, its red flash. Opaque, though: the plates rest at 0.85
-     * (their own L and R showed through), faded in and out with them. */
-    float a = s_tab_alpha >= 0.85f ? 1.0f : s_tab_alpha / 0.85f;
-    if (plates) {                 /* the plates themselves, on theirs */
-        sprite(TK_SPRITE, 52, y, 0x1D6, 0, 1.0f, 1.0f, s_tab_bright, a);
-        sprite(TK_SPRITE + 1, 636, y, 0x1D6, 0, 1.0f, 1.0f, s_tab_bright, a);
-        return;
-    }
-    sprite(TK_SPRITE, 52, y - 1, 0x1D6, 0, 34.0f / 21, 34.0f / 23, s_tab_bright, a);   /* on the 32 x 32 plate */
-    sprite(TK_SPRITE + 1, 636, y - 1, 0x1D6, 0, 34.0f / 21, 34.0f / 23, s_tab_bright, a);
-}
-
-/* Each button icon the game queues: the texture for the device in use. */
-static void kc_check(uint32_t id)
-{
-    if (id < 5 || id > 10 || s_kc_made < 0 || getenv("NGB_PAD_PROMPTS"))
-        return;
-    uint32_t def = sprite_def(id);
-    if (!def)
-        return;
-    uint32_t entry = 0x8DBB28 + MEM32(def + 0x10) * 8, now = MEM32(entry);
-    int ours = s_kc_made > 0 && (now == s_kc[0].hdr || now == s_kc[1].hdr);
-    if (!ngb_prompts_keys()) {
-        if (ours)
-            MEM32(entry) = s_kc_orig;                   /* the controller's icons back */
-        return;
-    }
-    if (!s_kc_made) {
-        s_kc_made = now && kc_make(MEM32(now + 0xC) & 0xFF) ? 1 : -1;
-        if (s_kc_made < 0)
-            return;
-    } else if (s_kc_gen != pic_gen()) {
-        kc_make(0);                                   /* the bindings changed: play's icons again */
-    }
-    if (!ours)
-        s_kc_orig = now;
-    MEM32(entry) = s_kc[ngb_menu_up() ? 1 : 0].hdr;
-}
-
-/* ---------- PlayStation prompts ---------- */
-
-/* With a PlayStation pad in use (ngb_pad_prompts_ps, src/bindings.c), the game's button icons are its
- * buttons instead (#113): the X Y B A L R texture's cells (sprites 5-10) Square, Triangle, Circle, Cross,
- * L2 and R2 (the triggers), and the Black and White buttons' icons (sprites 0xB and 0xC, a texture each)
- * L1 and R1, the buttons they are on: made from the game's own art (src/game_prompts.c), the symbols in their
- * colours on dark buttons, as on the DualShock 2 of the game's time; typed until it is read. Each picture goes where its
- * sprite's definition takes it from, at KS times the texture's size. */
-static const struct { uint16_t id; uint8_t slot; uint8_t button; } k_ps[8] = {
-    { 5, 0, XBOX_BUTTON_X }, { 6, 0, XBOX_BUTTON_Y }, { 7, 0, XBOX_BUTTON_B }, { 8, 0, XBOX_BUTTON_A },
-    { 9, 0, XBOX_BUTTON_LTRIGGER }, { 10, 0, XBOX_BUTTON_RTRIGGER }, { 0xB, 1, XBOX_BUTTON_BLACK },
-    { 0xC, 2, XBOX_BUTTON_WHITE },
-};
-/* A Nintendo pad's the same way (#170): by label or by place (ngb_pad_picture). */
-static struct {
-    GuestTex t;
-    uint32_t orig;                /* the game's texture header in the table */
-    int made;                     /* 0 not yet, 1 made, -1 could not */
-    unsigned gen;                 /* (Nintendo's: the layout it was made for) */
-} s_ps[3][3];                     /* [0 PlayStation, 1 Nintendo, 2 the Xbox's with Button Resolution High]: 0 the
-                                   * cells' texture, 1 Black's, 2 White's */
-
-static int ps_make(int set, int slot, uint32_t entry, uint32_t hdr)
-{
-    int w, h;
-    uint32_t *game = read_texture(hdr, MEM32(entry + 4), &w, &h);
-    if (!game)
-        return 0;
-    free(game);
-    uint32_t *px = calloc((size_t)w * KS * h * KS, sizeof *px);
-    for (int i = 0; i < 8; i++) {
-        uint32_t d = k_ps[i].slot == slot ? sprite_def(k_ps[i].id) : 0;
-        if (!d)
-            continue;
-        float at[4];
-        picture_icon(px, w * KS, h * KS, MEMF(d) * w * KS, MEMF(d + 4) * h * KS, MEMF(d + 8) * w * KS,
-                     MEMF(d + 12) * h * KS, ngb_pad_picture(set + 1, k_ps[i].button), at);
-    }
-    GuestTex *t = &s_ps[set][slot].t;
-    int ok = t->hdr || make_texture(t, w * KS, h * KS, MEM32(hdr + 0xC) & 0xFF);
-    if (ok)
-        upload(t, px);
-    free(px);
-    return ok;
-}
-
-/* White's icon (sprite 0xC) is drawn at about half the size of Black's (0xB), as the Xbox controller's
- * White button is smaller; as R1 it is drawn the size of L1: its definition's texture size (which, with
- * its corners, is the size it is drawn at, about its middle) made Black's drawn size over its own corners.
- * The game's back when the pad's own icons are. */
-static void ps_white_size(uint32_t def, int big)
-{
-    static uint16_t orig[2];
-    static int grown;
-    if (!def || big == grown)
-        return;
-    uint32_t b = sprite_def(0xB);
-    if (big && b) {
-        orig[0] = MEM16(def + 0x14);
-        orig[1] = MEM16(def + 0x16);
-        float w = (MEMF(b + 8) - MEMF(b)) * MEM16(b + 0x14), h = (MEMF(b + 12) - MEMF(b + 4)) * MEM16(b + 0x16);
-        MEM16(def + 0x14) = (uint16_t)lroundf(w / (MEMF(def + 8) - MEMF(def)));
-        MEM16(def + 0x16) = (uint16_t)lroundf(h / (MEMF(def + 12) - MEMF(def + 4)));
-        grown = 1;
-    } else if (!big) {
-        MEM16(def + 0x14) = orig[0];
-        MEM16(def + 0x16) = orig[1];
-        grown = 0;
-    }
-}
-
-/* The set ps_check puts in: 0 PlayStation, 1 Nintendo, 2 the Xbox's drawn (Button Resolution High); -1 the game's
- * own (or the keys') */
-static int ps_set(void)
-{
-    int set = ngb_pad_set();
-    return set == 1 ? 0 : set == 2 ? 1 : set == 0 && ngb_bind_prompt_high() ? 2 : -1;
-}
-
-/* Each button icon the game queues, before the keyboard's (kc_check): the PlayStation or Nintendo pictures
- * while such a pad is in use, the Xbox's drawn with Button Resolution High, else the game's own back. */
-static void ps_check(uint32_t id)
-{
-    if (id < 5 || id > 0xC)
-        return;
-    int slot = id <= 10 ? 0 : (int)id - 10, set = ps_set();
-    uint32_t def = sprite_def(id);
-    if (!def)
-        return;
-    uint32_t entry = 0x8DBB28 + MEM32(def + 0x10) * 8, now = MEM32(entry);
-    int ours = -1;                /* the set whose texture is there now */
-    for (int k = 0; k < 3; k++)
-        if (s_ps[k][slot].made > 0 && now == s_ps[k][slot].t.hdr)
-            ours = k;
-    if (set < 0 || s_ps[set][slot].made < 0) {
-        if (ours >= 0)
-            MEM32(entry) = s_ps[ours][slot].orig;
-        if (slot == 2)
-            ps_white_size(def, 0);
-        return;
-    }
-    if (slot == 2)
-        ps_white_size(def, set < 2);   /* (the Xbox's White stays the smaller button) */
-    if (ours < 0)                 /* (the keys' texture there: the game's is the one it replaced) */
-        s_ps[set][slot].orig = slot == 0 && s_kc_made > 0 && (now == s_kc[0].hdr || now == s_kc[1].hdr) ? s_kc_orig
-                                                                                                         : now;
-    else if (ours != set)
-        s_ps[set][slot].orig = s_ps[ours][slot].orig;
-    if (!s_ps[set][slot].made || s_ps[set][slot].gen != pic_gen()) {
-        s_ps[set][slot].gen = pic_gen();
-        s_ps[set][slot].made = ps_make(set, slot, entry, s_ps[set][slot].orig) ? 1 : -1;
-        if (s_ps[set][slot].made < 0) {
-            MEM32(entry) = s_ps[set][slot].orig;
-            return;
-        }
-    }
-    MEM32(entry) = s_ps[set][slot].t.hdr;
-}
-
-/* ---------- "hold" prompts ---------- */
-
-/* The techniques' "hold the button" icons (sprites 0x1CE-0x1D3, #125) are a texture of their own: X Y B A L R
- * cells 21 wide, a down arrow (rows 2-16) over the button (rows 13-29). With PlayStation or keyboard
- * prompts each button is that one's picture instead, the game's arrow over it. They are play's buttons,
- * so the keyboard's are play's keys, not the menu's. */
-static struct {
-    GuestTex t[4];                /* 0 PlayStation, 1 the keys, 2 Nintendo, 3 the Xbox's (Button Resolution High) */
-    uint32_t orig;                /* the game's texture header in the table */
-    int made[4];                  /* 0 not yet, 1 made, -1 could not */
-    unsigned gen[4];              /* the bindings the keys' (and Nintendo's layout) one was made from */
-} s_hold;
-
-/* Whether the cell's pixel (x, y) is the arrow: its shaft, then its head narrowing to the tip. */
-static int hold_arrow(int x, int y)
-{
-    if (y < 2 || y > 16)
-        return 0;
-    if (y <= 8)
-        return x >= 6 && x <= 14;
-    if (y <= 11)
-        return x >= 3 && x <= 17;
-    return x >= y - 8 && x <= 28 - y;
-}
-
-static int hold_make(int kind, uint32_t entry, uint32_t hdr)
-{
-    static const int play_b[6] = { 2, 3, 1, 0, 6, 7 };   /* X Y B A L R */
-    int keys = kind == 1;
-    int w, h;
-    uint32_t *game = read_texture(hdr, MEM32(entry + 4), &w, &h);
-    if (!game)
-        return 0;
-    if (w < 6 * 21 || h < 30) {
-        free(game);
-        return 0;
-    }
-    uint32_t *px = calloc((size_t)w * KS * h * KS, sizeof *px);
-    float at[4];
-    for (int i = 0; i < 6; i++) {
-        float x0 = (float)(i * 21 * KS), y0 = 14.0f * KS, x1 = x0 + 21 * KS, y1 = 31.5f * KS;
-        if (keys) {
-            int in = ngb_bind_prompt(play_b[i]);
-            if (in)
-                key_icon(px, w * KS, h * KS, x0, y0, x1, y1, in);
-        } else {
-            picture_icon(px, w * KS, h * KS, x0, y0, x1, y1, ngb_pad_picture(kind == 0 ? 1 : kind, play_b[i]), at);
-        }
-    }
-    /* The game's arrow over them, two rows higher (the top two are clear): a PlayStation button is
-     * smaller than the Xbox one, so its symbol sits higher and the arrow's tip would cover it. */
-    for (int Y = 0; Y < (h - 2) * KS; Y++)
-        for (int X = 0; X < 6 * 21 * KS; X++) {
-            int gx = X / KS, gy = Y / KS + 2;
-            uint32_t c = game[gy * w + gx];
-            if (!hold_arrow(gx % 21, gy) || (c >> 24) < 8)
-                continue;
-            float a = (c >> 24) / 255.0f;
-            uint32_t d = px[Y * w * KS + X];
-            float da = (d >> 24) / 255.0f, oa = a + da * (1 - a);
-            uint32_t m = mix(d, c & 0xFFFFFF, a / oa);
-            px[Y * w * KS + X] = (uint32_t)lroundf(oa * 255) << 24 | (m & 0xFFFFFF);
-        }
-    free(game);
-    GuestTex *t = &s_hold.t[kind];
-    int ok = t->hdr || make_texture(t, w * KS, h * KS, MEM32(hdr + 0xC) & 0xFF);
-    if (ok)
-        upload(t, px);
-    free(px);
-    return ok;
-}
-
-static void hold_check(uint32_t id)
-{
-    if (id < 0x1CE || id > 0x1D3)
-        return;
-    uint32_t def = sprite_def(id), y = sprite_def(0x1CF);
-    if (!def || !y || MEM32(def + 0x10) != MEM32(y + 0x10))   /* (the cells of one texture only) */
-        return;
-    uint32_t entry = 0x8DBB28 + MEM32(def + 0x10) * 8, now = MEM32(entry);
-    int ours = now && (now == s_hold.t[0].hdr || now == s_hold.t[1].hdr || now == s_hold.t[2].hdr ||
-                       now == s_hold.t[3].hdr);
-    int set = ngb_pad_set(), kind = set < 0 ? 1 : set == 1 ? 0 : set == 2 ? 2 : ngb_bind_prompt_high() ? 3 : -1;
-    if (kind < 0 || s_hold.made[kind] < 0) {
-        if (ours)
-            MEM32(entry) = s_hold.orig;               /* the controller's icons back */
-        return;
-    }
-    if (!ours)
-        s_hold.orig = now;
-    if (!s_hold.made[kind] || s_hold.gen[kind] != pic_gen()) {
-        /* (the keys' picture is the one the bindings make, Nintendo's the one its layout does; all of them
-         * again once the game's art is read) */
-        s_hold.gen[kind] = pic_gen();
-        s_hold.made[kind] = hold_make(kind, entry, s_hold.orig) ? 1 : -1;
-        if (s_hold.made[kind] < 0) {
-            MEM32(entry) = s_hold.orig;
-            return;
-        }
-    }
-    MEM32(entry) = s_hold.t[kind].hdr;
-}
-
-/* The game's own texture header for one of ours put in its place in the table (src/game_prompts.c reads the
- * game's button icons from there); any other as it is. */
-uint32_t ngb_game_tex_header(uint32_t hdr)
-{
-    if (!hdr)
-        return 0;
-    if (s_kc_made > 0 && (hdr == s_kc[0].hdr || hdr == s_kc[1].hdr))
-        return s_kc_orig;
-    for (int k = 0; k < 3; k++)
-        for (int slot = 0; slot < 3; slot++)
-            if (s_ps[k][slot].made > 0 && hdr == s_ps[k][slot].t.hdr)
-                return s_ps[k][slot].orig;
-    for (int k = 0; k < 4; k++)
-        if (s_hold.made[k] > 0 && hdr == s_hold.t[k].hdr)
-            return s_hold.orig;
-    return hdr;
-}
 
 /* ---------- making it ---------- */
 
@@ -3189,7 +2508,7 @@ uint32_t *ngb_guest_texture(uint32_t hdr, uint32_t pal_hdr, int *w, int *h);
 uint32_t ngb_sprite_def(uint32_t id);
 
 /* The game's sprite definition for an id, as sub_0021A960 finds it. */
-static uint32_t sprite_def(uint32_t id)
+uint32_t sprite_def(uint32_t id)
 {
     for (uint32_t g = 0x452A6C; g < 0x45A7F4; g += 0x34)
         if (MEM32(g - 32) && MEM32(g) <= id && id < MEM32(g) + MEM32(g + 4))
@@ -3267,8 +2586,10 @@ static int pt_ready(void)
         return 0;
     }
     uint32_t fmt_low = MEM32(hdr + 0xC) & 0xFF;
+    /* (the page: in its tiles, or the whole of it in one texture if they cannot be made; not both, the contiguous
+     *  memory is short) */
     if (!make_texture(&s_tex[0], w, h, fmt_low) || !make_texture(&s_tex[1], w, h, fmt_low) ||
-        !make_texture(&s_tex[2], PAGE_TW, PAGE_TH, fmt_low)) {
+        (!(pgt_ready() && sl_ready()) && !make_texture(&s_tex[2], PAGE_TW, PAGE_TH, fmt_low))) {
         free(plate);
         return 0;
     }
@@ -3297,12 +2618,12 @@ static int pt_ready(void)
     return 1;
 }
 
-static int pt_tabs(void) { return pt_ready() ? 7 : 6; }
+int pt_tabs(void) { return pt_ready() ? 7 : 6; }
 /* Exit's row: the last, so 5 without the seventh tab, 6 with. */
-#define EXIT_TAB (pt_tabs() == 7 ? 6u : 5u)
+
 
 /* x of tab i (0-6) when there are seven: the six's, closed up. */
-static int pt_tab_x(int i, int x6)
+int pt_tab_x(int i, int x6)
 {
     if (pt_tabs() != 7)
         return x6;
@@ -3310,7 +2631,7 @@ static int pt_tab_x(int i, int x6)
         x6 = 610;                                    /* after Settings (525) */
     return 74 + (int)lroundf((x6 - 80) * 0.88f);
 }
-#define PT_SCALE 0.88f
+
 
 /* ---------- calling the game ---------- */
 
@@ -3418,8 +2739,8 @@ static void play_sound(int which)
 }
 
 /* One sprite into the game's list, as its own menu code does it. */
-static void sprite_rgba(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, float sy,
-                        float bright, float alpha, uint32_t argb)
+static void sprite_rgba_flip(uint32_t id, int x, int y, int z, uint8_t anchor, uint8_t flip_x,
+                             float sx, float sy, float bright, float alpha, uint32_t argb)
 {
     Saved sv;
     save(&sv);
@@ -3430,7 +2751,7 @@ static void sprite_rgba(uint32_t id, int x, int y, int z, uint8_t anchor, float 
     MEM16(p + 6) = (uint16_t)y;
     MEM16(p + 8) = (uint16_t)z;
     MEM8(p + 0xA) = anchor;
-    MEM8(p + 0xB) = 1;
+    MEM8(p + 0xB) = flip_x;
     MEM8(p + 0xC) = 1;
     MEM32(p + 0x10) = 0;
     MEMF(p + 0x14) = sx;
@@ -3461,10 +2782,118 @@ static void sprite_rgba(uint32_t id, int x, int y, int z, uint8_t anchor, float 
     restore(&sv);
 }
 
-static void sprite(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, float sy, float bright, float alpha)
+void sprite_rgba(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, float sy, float bright, float alpha, uint32_t argb)
 {
-    sprite_rgba(id, x, y, z, anchor, sx, sy, bright, alpha, 0xFFFFFFFFu);
+    sprite_rgba_flip(id, x, y, z, anchor, 1, sx, sy, bright, alpha, argb);
 }
+
+void sprite(uint32_t id, int x, int y, int z, uint8_t anchor, float sx, float sy, float bright, float alpha)
+{
+    sprite_rgba_flip(id, x, y, z, anchor, 1, sx, sy, bright, alpha, 0xFFFFFFFFu);
+}
+
+#ifdef __ANDROID__
+typedef struct {
+    uint32_t id;
+    int16_t x, y;
+    uint16_t z;
+    uint8_t anchor, flip_x;
+    float sx, sy, alpha;
+} RpCapSprite;
+
+int s_rp_emitting, s_rp_pending;
+static RpCapSprite s_rp_hi[4], s_rp_hi_tmp[4], s_rp_row5[8], s_rp_word5;
+static int s_rp_hi_n, s_rp_hi_tmp_n, s_rp_row5_n, s_rp_has_hi, s_rp_in_row5, s_rp_have_bar5;
+static int16_t s_rp_y4, s_rp_y5 = 0, s_rp_dy = 38, s_rp_bar5_x, s_rp_bar5_y;
+static int s_rp_have_y4;
+
+static void rp_saves_reset(void)
+{
+    s_rp_pending = 0;
+    s_rp_in_row5 = 0;
+    s_rp_row5_n = 0;
+    s_rp_hi_tmp_n = 0;
+    s_rp_have_y4 = 0;
+    s_rp_have_bar5 = 0;
+}
+
+void rp_saves_capture(uint32_t p)
+{
+    uint32_t id = MEM32(p) & 0xFFFF;
+    if (id < 0x242 || id > RP_LABEL0 + 5)
+        return;
+    RpCapSprite sp = {
+        id, (int16_t)MEM16(p + 4), (int16_t)MEM16(p + 6), MEM16(p + 8),
+        MEM8(p + 0xA), MEM8(p + 0xB), MEMF(p + 0x14), MEMF(p + 0x18), MEMF(p + 0x20)
+    };
+    if (id == 0x242 || id == 0x243) {
+        if (s_rp_hi_tmp_n < 4)
+            s_rp_hi_tmp[s_rp_hi_tmp_n++] = sp;
+    } else if (id == 0x245) {
+        if (s_rp_hi_tmp_n > 0) {
+            for (int i = 0; i < s_rp_hi_tmp_n; i++) {
+                s_rp_hi[i] = s_rp_hi_tmp[i];
+                s_rp_hi[i].x = (int16_t)(s_rp_hi[i].x - sp.x);
+                s_rp_hi[i].y = (int16_t)(s_rp_hi[i].y - sp.y);
+            }
+            s_rp_hi_n = s_rp_hi_tmp_n;
+            s_rp_has_hi = 1;
+            s_rp_hi_tmp_n = 0;
+        }
+        if (s_rp_in_row5 && s_rp_row5_n < 8) {
+            s_rp_bar5_x = sp.x;
+            s_rp_bar5_y = sp.y;
+            s_rp_have_bar5 = 1;
+            s_rp_row5[s_rp_row5_n++] = sp;
+        }
+    } else if (id == 0x244) {
+        if (s_rp_in_row5 && s_rp_row5_n < 8)
+            s_rp_row5[s_rp_row5_n++] = sp;
+    } else if (id == RP_LABEL0 + 4) {
+        s_rp_y4 = sp.y;
+        s_rp_have_y4 = 1;
+        s_rp_in_row5 = 1;
+        s_rp_row5_n = 0;
+        s_rp_have_bar5 = 0;
+        s_rp_hi_tmp_n = 0;
+    } else if (id == RP_LABEL0 + 5) {
+        s_rp_word5 = sp;
+        s_rp_y5 = sp.y;
+        if (s_rp_have_y4 && s_rp_y5 > s_rp_y4)
+            s_rp_dy = (int16_t)(s_rp_y5 - s_rp_y4);
+        s_rp_in_row5 = 0;
+    }
+}
+
+void ngb_recomp_saves_emit(void)
+{
+    if (!s_rp_pending || !s_saves_def || s_rp_row5_n == 0 || !ngb_recomp_menu_active())
+        return;
+    s_rp_pending = 0;
+    int state = ngb_recomp_saves_state();
+    int row5_open = (MEM8(0xDA41D0) == 15);
+    int x_shift = (row5_open ? -15 : 0) + (state == 2 ? 15 : 0);
+    float bright = (state == 0) ? 0.5f : 1.0f;
+    int16_t bar_x = (int16_t)((s_rp_have_bar5 ? s_rp_bar5_x : s_rp_row5[0].x) + x_shift);
+    int16_t bar_y = (int16_t)((s_rp_have_bar5 ? s_rp_bar5_y : s_rp_row5[0].y) + s_rp_dy);
+
+    s_rp_emitting = 1;
+    if ((state == 1 || state == 2) && s_rp_has_hi) {
+        for (int i = 0; i < s_rp_hi_n; i++)
+            sprite_rgba_flip(s_rp_hi[i].id, bar_x + s_rp_hi[i].x, bar_y + s_rp_hi[i].y, s_rp_hi[i].z,
+                             s_rp_hi[i].anchor, s_rp_hi[i].flip_x, s_rp_hi[i].sx, s_rp_hi[i].sy,
+                             bright, s_rp_word5.alpha, 0xFFFFFFFFu);
+    }
+    for (int i = 0; i < s_rp_row5_n; i++)
+        sprite_rgba_flip(s_rp_row5[i].id, s_rp_row5[i].x + x_shift, s_rp_row5[i].y + s_rp_dy, s_rp_row5[i].z,
+                         s_rp_row5[i].anchor, s_rp_row5[i].flip_x, s_rp_row5[i].sx, s_rp_row5[i].sy,
+                         bright, s_rp_row5[i].alpha, 0xFFFFFFFFu);
+    sprite_rgba_flip(SAVES_SPRITE, s_rp_word5.x + x_shift, s_rp_word5.y + s_rp_dy, s_rp_word5.z,
+                     s_rp_word5.anchor, s_rp_word5.flip_x, s_rp_word5.sx, s_rp_word5.sy,
+                     bright, s_rp_word5.alpha, 0xFFFFFFFFu);
+    s_rp_emitting = 0;
+}
+#endif
 
 /* ---------- the page, each frame ---------- */
 
@@ -3479,8 +2908,7 @@ void ngb_menu_mark(void);            /* src/menu_mouse.c */
 #include "menu_mouse.h"
 
 /* A debugging option from the environment, read once (these are asked per sprite or per frame). */
-#define ENV_ONCE(name) (__extension__({ static const char *v_ = (const char *)1; \
-    if (v_ == (const char *)1) v_ = getenv(name); v_; }))
+
 
 
 /* K_ROW | the row the mouse is on (HIT_*: up to HIT_CTL + CTL_ROWS * 4, past a byte since the quick menu's
@@ -3490,7 +2918,8 @@ enum { K_UP = 1, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_CLEAR, K_ROW = 0x10000
 /* For the mouse (any thread): the row of the page at (x, y) in the menu's
  * 720x480, or -1; *zone -1 on the "<" half of its value, 1 on the ">"
  * half, 0 on its name. */
-static int s_focus, s_row = -1, s_cat;
+int s_focus;
+static int s_row = -1, s_cat;
 
 /* The page's rows for the mouse: 0-4 a row of the category, 64 + c the
  * strip's word c. */
@@ -3633,8 +3062,6 @@ static void ctl_mouse(int r, int *row)
         s_ctl_col = c;
 }
 
-void ngb_cheats_lock(void);
-
 /* A page's Default Settings (its settings as at the first start) or Cheats' Lock Cheats */
 static void page_action(int set)
 {
@@ -3684,6 +3111,221 @@ static float an_row(int i, double t)
     return -1;
 }
 
+/* The slide drawn as slices of the page's texture, each a sprite of its own at its place, not as a page drawn
+ * again each frame: a page changed each frame was hashed, made and sent to the GPU again by the renderer each
+ * frame, and frames were dropped. The strip without its words (s_strip_bare) is a small texture of its own. */
+
+#define SB_TH 128                     /* (the bare strip's band, then the rows its words are on) */
+/* The page's texture in tiles, each a texture of its own: only those whose texels changed are sent again (a page
+ * of 4 MB taken in again by the renderer at each move of the cursor cost it a frame), and the empty ones not drawn */
+/* (each tile's texture a texel wider all round than its part of the page, with its neighbours' texels there: filtered
+ *  at its edges as the whole page would be, the tiles meet without a seam or a shift) */
+
+static GuestTex s_pgt_tex[PGT_N];
+uint32_t s_pgt_entry[PGT_N];
+static uint8_t s_pgt_empty[PGT_N];
+static int s_pgt_ok = -1;
+static GuestTex s_sb_tex;
+uint32_t s_sb_entry, s_sl_defs;
+static unsigned s_sb_gen = ~0u;
+static int s_sb_ok, s_sb_w0, s_sb_wn;   /* made; its words' rows: the band's from w0, wn of them, after the bare strip */
+static struct {
+    uint32_t tex;                     /* its texture's number */
+    int tw, th, z;                    /* that texture's texels */
+    float X0, X1, Y0, Y1, DX, DY;     /* its texels in it, and where (page texels) */
+    float alpha, al, ar;              /* its alpha, and times al at its left, ar at its right */
+    float fx, fy, w, h;               /* (page_sprite: its place's fraction of a unit, its size in the menu's units) */
+} s_sl[SL_N];
+static int s_sl_n;
+
+static int sl_ready(void)
+{
+    if (!s_sl_defs)
+        s_sl_defs = xbox_HeapAlloc(SL_N * 0x18, 8);
+    return s_sl_defs != 0;
+}
+
+static int pgt_ready(void)
+{
+    if (s_pgt_ok >= 0)
+        return s_pgt_ok;
+    s_pgt_ok = 0;
+    for (int i = 0; i < PGT_N; i++) {                  /* (their textures made once they have something: page_upload) */
+        if (!(s_pgt_entry[i] = xbox_HeapAlloc(8, 8)))
+            return 0;
+        MEM32(s_pgt_entry[i]) = MEM32(s_pgt_entry[i] + 4) = 0;
+        s_pgt_empty[i] = 1;
+    }
+    return s_pgt_ok = 1;
+}
+
+/* The page drawn (draw_page, the Exit page's): to its tiles, those changed only (or whole, without them) */
+static void page_upload(const uint32_t *px)
+{
+    if (!pgt_ready() || !sl_ready()) {
+        upload(&s_tex[2], px);
+        return;
+    }
+    static uint32_t last[PGT_N][PGT_W * PGT_H];
+    static uint8_t made[PGT_N];
+    static uint32_t tile[PGT_W * PGT_H];
+    for (int t = 0; t < PGT_N; t++) {
+        const int tx = t % PGT_C * PGT_SW - 1, ty = t / PGT_C * PGT_SH - 1;   /* (its texture's first texel's place) */
+        const int x0 = tx < 0 ? 0 : tx, x1 = tx + PGT_W > PAGE_TW ? PAGE_TW : tx + PGT_W;
+        memset(tile, 0, sizeof tile);
+        for (int y = 0; y < PGT_H; y++) {
+            const int Y = ty + y;
+            if (Y >= 0 && Y < PAGE_TH)
+                memcpy(tile + y * PGT_W + (x0 - tx), px + (size_t)Y * PAGE_TW + x0, sizeof *px * (size_t)(x1 - x0));
+        }
+        if (made[t] && !memcmp(tile, last[t], sizeof tile))
+            continue;
+        int empty = 1;
+        for (int i = 0; i < PGT_W * PGT_H && empty; i++)
+            empty = !(tile[i] >> 24);
+        memcpy(last[t], tile, sizeof tile);
+        made[t] = 1;
+        s_pgt_empty[t] = 1;
+        /* (a tile's texture made only once it has something: the page's lower part, under the screen's foot, never
+         *  has, and the contiguous memory is short) */
+        if (!s_pgt_tex[t].hdr) {
+            if (empty)
+                continue;
+            if (!make_texture(&s_pgt_tex[t], PGT_W, PGT_H, 0x2A)) {
+                static int told;
+                if (!told++)
+                    fprintf(stderr, "[SETTINGS] no memory for a part of the page's texture: it is left out\n");
+                continue;
+            }
+            MEM32(s_pgt_entry[t]) = MEM32(s_pgt_entry[t] + 4) = s_pgt_tex[t].hdr;
+        }
+        s_pgt_empty[t] = (uint8_t)empty;
+        if (!empty)
+            upload(&s_pgt_tex[t], last[t]);
+    }
+}
+
+/* The bare strip's texture, rows of it, made again when the page was drawn again */
+static int sb_ready(int rows)
+{
+    if (rows <= 0 || rows >= SB_TH || rows > AN_STRIP_MAX_H)
+        return 0;
+    if (!s_sb_tex.hdr && !make_texture(&s_sb_tex, PAGE_TW, SB_TH, 0x2A))
+        return 0;
+    if (!s_sb_entry) {
+        s_sb_entry = xbox_HeapAlloc(8, 8);
+        if (!s_sb_entry)
+            return 0;
+        MEM32(s_sb_entry) = s_sb_tex.hdr;
+        MEM32(s_sb_entry + 4) = s_sb_tex.hdr;
+    }
+    if (s_sb_gen != s_strip_bare_gen) {
+        /* the strip without its words at the top; under it, a row left empty (filtered, the two did not bleed
+         * into each other), the rows its words are on alone (the page's texels where they differ from it) */
+        static uint32_t px[PAGE_TW * SB_TH];
+        memset(px, 0, sizeof px);
+        memcpy(px, s_strip_bare, sizeof *px * PAGE_TW * (size_t)rows);
+        const int y0 = AN_STRIP_Y0 > 0 ? AN_STRIP_Y0 : 0;
+        int w0 = rows, w1 = 0;
+        for (int y = 0; y < rows && s_anim_src.px; y++)
+            if (memcmp(s_anim_src.px + (size_t)(y0 + y) * PAGE_TW, s_strip_bare + (size_t)y * PAGE_TW, sizeof *px * PAGE_TW)) {
+                w0 = y < w0 ? y : w0;
+                w1 = y + 1;
+            }
+        s_sb_w0 = w0;
+        s_sb_wn = w1 > w0 ? w1 - w0 : 0;
+        s_sb_ok = rows + 1 + s_sb_wn <= SB_TH;
+        for (int y = 0; y < s_sb_wn && s_sb_ok; y++)
+            for (int x = 0; x < PAGE_TW; x++) {
+                const uint32_t f = s_anim_src.px[(size_t)(y0 + w0 + y) * PAGE_TW + x];
+                const uint32_t b = s_strip_bare[(size_t)(w0 + y) * PAGE_TW + x];
+                px[(size_t)(rows + 1 + y) * PAGE_TW + x] = f != b ? f : 0;
+            }
+        if (s_sb_ok)
+            upload(&s_sb_tex, px);
+        s_sb_gen = s_strip_bare_gen;
+    }
+    return s_sb_ok;
+}
+
+static void sl_put(uint32_t tex, int tw, int th, float X0, float X1, float Y0, float Y1, float DX, float DY,
+                   float alpha, float al, float ar, int z)
+{
+    if (X1 <= X0 || Y1 <= Y0 || s_sl_n >= SL_N)
+        return;
+    s_sl[s_sl_n].tex = tex;
+    s_sl[s_sl_n].tw = tw;
+    s_sl[s_sl_n].th = th;
+    s_sl[s_sl_n].z = z;
+    s_sl[s_sl_n].X0 = X0;
+    s_sl[s_sl_n].X1 = X1;
+    s_sl[s_sl_n].Y0 = Y0;
+    s_sl[s_sl_n].Y1 = Y1;
+    s_sl[s_sl_n].DX = DX;
+    s_sl[s_sl_n].DY = DY;
+    s_sl[s_sl_n].alpha = alpha;
+    s_sl[s_sl_n].al = al;
+    s_sl[s_sl_n].ar = ar;
+    s_sl_n++;
+}
+
+/* A part of the page (its texels X0-X1, Y0-Y1) drawn at (DX, DY) (page texels), or of the bare strip's: split over the
+ * tiles it lies on, the empty ones left out */
+static void sl_add(int bare, float X0, float X1, float Y0, float Y1, float DX, float DY, float alpha, float al,
+                   float ar, int z)
+{
+    if (X1 <= X0 || Y1 <= Y0)
+        return;
+    if (bare) {
+        sl_put(SB_TEX, PAGE_TW, SB_TH, X0, X1, Y0, Y1, DX, DY, alpha, al, ar, z);
+        return;
+    }
+    if (!pgt_ready()) {
+        sl_put(PT_TEX + 2, PAGE_TW, PAGE_TH, X0, X1, Y0, Y1, DX, DY, alpha, al, ar, z);
+        return;
+    }
+    for (int r = (int)(Y0 / PGT_SH); r < PGT_R && r * PGT_SH < Y1; r++)
+        for (int c = (int)(X0 / PGT_SW); c < PGT_C && c * PGT_SW < X1; c++) {
+            const int t = r * PGT_C + c;
+            if (s_pgt_empty[t])
+                continue;
+            const float x0 = fmaxf(X0, (float)(c * PGT_SW)), x1 = fminf(X1, (float)((c + 1) * PGT_SW));
+            const float y0 = fmaxf(Y0, (float)(r * PGT_SH)), y1 = fminf(Y1, (float)((r + 1) * PGT_SH));
+            if (x1 <= x0 || y1 <= y0)
+                continue;
+            const float tl = al + (ar - al) * (x0 - X0) / (X1 - X0), tr = al + (ar - al) * (x1 - X0) / (X1 - X0);
+            const float ox = (float)(c * PGT_SW - 1), oy = (float)(r * PGT_SH - 1);   /* (its texture's origin) */
+            sl_put(PGT_TEX + t, PGT_W, PGT_H, x0 - ox, x1 - ox, y0 - oy, y1 - oy, DX + (x0 - X0), DY + (y0 - Y0), alpha,
+                   tl, tr, z);
+        }
+}
+
+/* A slice's corners as the game made them (sub_002216B0): moved by its place's fraction, its alpha ramped */
+void sl_verts(int i, uint32_t verts)
+{
+    float x0 = MEMF(verts), x1 = x0, y0 = MEMF(verts + 4), y1 = y0;
+    for (int v = 1; v < 4; v++) {
+        const float x = MEMF(verts + v * 28), y = MEMF(verts + v * 28 + 4);
+        x0 = fminf(x0, x);
+        x1 = fmaxf(x1, x);
+        y0 = fminf(y0, y);
+        y1 = fmaxf(y1, y);
+    }
+    const float sx = s_sl[i].w > 0 ? (x1 - x0) / s_sl[i].w : 0, sy = s_sl[i].h > 0 ? (y1 - y0) / s_sl[i].h : 0;
+    const int ramp = s_sl[i].al != 1 || s_sl[i].ar != 1;
+    for (int v = 0; v < 4; v++) {
+        const uint32_t q = verts + v * 28;
+        if (ramp) {
+            const float t = x1 > x0 ? (MEMF(q) - x0) / (x1 - x0) : 1;
+            const float m = s_sl[i].al + (s_sl[i].ar - s_sl[i].al) * t;
+            const uint32_t c = MEM32(q + 16);
+            MEM32(q + 16) = (uint32_t)lroundf((c >> 24) * m) << 24 | (c & 0xFFFFFF);
+        }
+        MEMF(q) += s_sl[i].fx * sx;
+        MEMF(q + 4) += s_sl[i].fy * sy;
+    }
+}
+
 /* Each frame a page is up (page: 0 Settings, 1 Exit; cat its category): its slide in, after the pause menu's
  * other tabs (or none), or its rows' at another category; returns 1 while it goes on (the page's texture is then
  * the moved one) */
@@ -3700,12 +3342,12 @@ static int page_anim(int page, int cat)
     static uint32_t last_frame;
     static int last_page = -1, last_cat = -1, on, strip;
     static double t0;
-    static uint32_t out[PAGE_TW * PAGE_TH];
     const uint64_t now = SDL_GetTicks64();
     const uint32_t gf = ngb_tab_game_frames();
     if (last_page < 0 || gf - last_frame >= 2 || page != last_page) {   /* (not drawn just before: the tab just chosen) */
         t0 = now / 1000.0;
-        on = strip = 1;
+        on = 1;
+        strip = (last_page < 0 || page != last_page || s_anim_src.chosen < 0);
     } else if (cat != last_cat) {                      /* (another category: the rows only) */
         t0 = now / 1000.0;
         on = 1;
@@ -3717,6 +3359,7 @@ static int page_anim(int page, int cat)
     s_an_rows = 0;
     s_an_sdx = 0;
     s_an_sa = 1;
+    s_sl_n = 0;
     if (!on || !s_anim_src.px)
         return 0;
     const double t = now / 1000.0 - t0;
@@ -3731,62 +3374,99 @@ static int page_anim(int page, int cat)
     going |= sv < 1;
     if (!going) {                                      /* (over: the page as it is) */
         on = 0;
-        upload(&s_tex[2], s_anim_src.px);
         return 0;
     }
-    memcpy(out, s_anim_src.px, sizeof out);
-    const int X1 = (int)(s_anim_src.x1 * k) < PAGE_TW ? (int)(s_anim_src.x1 * k) : PAGE_TW;
-    /* a band of texel rows Y0-Y1, moved left by d texels (its part left of XE) */
-    #define AN_BAND(Y0, Y1, d, XE)                                                                     \
-        for (int Y = (Y0) < 0 ? 0 : (Y0); Y < (Y1) && Y < PAGE_TH; Y++) {                            \
-            const uint32_t *src = s_anim_src.px + (size_t)Y * PAGE_TW;                                  \
-            uint32_t *dst = out + (size_t)Y * PAGE_TW;                                                  \
-            for (int X = 0; X < (XE); X++)                                                             \
-                dst[X] = X + (d) < (XE) ? src[X + (d)] : 0;                                            \
-        }
-    const int ch = s_anim_src.chosen;
-    for (int i = 0; i < s_anim_src.rows && i < 16; i++)
-        if (dx[i] > 0) {
-            const float y = MY(L_Y0) + i * MU(L_PITCH);
-            /* (selected plate spans [0.6, 33.0]; neighbours shift -3 above / +1 below, so bands never overlap) */
-            const float y0 = i == ch ? y + MU(0.4f)
-                           : (ch >= 0 && i < ch) ? y + MU(0.5f)
-                           : (ch >= 0 && i == ch + 1) ? y + MU(3.5f) : y + MU(1.0f);
-            const float y1 = i == ch ? y + MU(33.4f)
-                           : (ch >= 0 && i == ch - 1) ? y + MU(30.4f) : y + MU(L_PITCH + 1.0f);
-            AN_BAND((int)(y0 * k), (int)(y1 * k), (int)lroundf(dx[i] * k), X1);
-        }
-    if (sv < 1) {                                      /* the strip, all its length: in from the left, its words */
-        const float w = 1 - (sv < 0 ? 0 : sv), a = 0.08f + 0.92f * (1 - w);   /* fading in over it */
+    const int XE = (int)(s_anim_src.x1 * k) < PAGE_TW ? (int)(s_anim_src.x1 * k) : PAGE_TW;
+    const int SY0 = AN_STRIP_Y0 > 0 ? AN_STRIP_Y0 : 0, SY1 = AN_STRIP_Y1;
+    /* the strip: in from the left, its words fading in over it (the strip without them under, then with them at
+     * their alpha), and faded at the page's left as the page has it (a t * t ramp, in four straight pieces) */
+    if (sv < 1 && sb_ready(SY1 - SY0)) {
+        const float w = 1 - (sv < 0 ? 0 : sv), a = 0.08f + 0.92f * (1 - w);
         const int d = (int)lroundf(MU(300) * w * w * k);
         s_an_sdx = d / k;
         s_an_sa = a;
-        for (int Y = AN_STRIP_Y0; Y < AN_STRIP_Y1; Y++) {
-            const uint32_t *src = s_anim_src.px + (size_t)Y * PAGE_TW;
-            const uint32_t *bare = s_strip_bare + (size_t)(Y - AN_STRIP_Y0) * PAGE_TW;
-            uint32_t *dst = out + (size_t)Y * PAGE_TW;
-            for (int X = 0; X < PAGE_TW; X++) {
-                uint32_t c = 0;
-                if (X + d < PAGE_TW) {
-                    uint32_t f = src[X + d], b = bare[X + d];
-                    for (int sh = 0; sh < 32; sh += 8)
-                        c |= (uint32_t)lroundf((b >> sh & 255) + ((float)(f >> sh & 255) - (b >> sh & 255)) * a) << sh;
-                }
-                dst[X] = c;
+        const float F1 = fminf(MX(STRIP_X0M + 56) * k, (float)(PAGE_TW - d));
+        for (int layer = 0; layer < 2; layer++) {     /* the strip without its words, then its words alone */
+            const float sy0 = layer ? SY1 - SY0 + 1 : 0, sy1 = sy0 + (layer ? s_sb_wn : SY1 - SY0);
+            const float dy = (float)(SY0 + (layer ? s_sb_w0 : 0));
+            const float al = layer ? a : 1.0f;
+            const int z = layer ? 0x1CD : 0x1CC;
+            for (int q = 0; q < 4; q++) {
+                const float t0 = q / 4.0f, t1 = (q + 1) / 4.0f;
+                sl_add(1, d + F1 * t0, d + F1 * t1, sy0, sy1, F1 * t0, dy, al, t0 * t0, t1 * t1, z);
             }
+            sl_add(1, d + F1, (float)PAGE_TW, sy0, sy1, F1, dy, al, 1, 1, z);
         }
-        /* Keep the left fade anchored under the blade ornament while the strip slides in. */
-        page_fade_left(out, MX(STRIP_X0M), MX(STRIP_X0M + 56), MY(STRIP_YM), MY(L_Y0 - 19));
+    } else
+        sl_add(0, 0, PAGE_TW, (float)SY0, (float)SY1, 0, (float)SY0, 1, 1, 1, 0x1CC);
+    sl_add(0, 0, PAGE_TW, 0, (float)SY0, 0, 0, 1, 1, 1, 0x1CC);
+    /* the rows: each its band moved left (its part left of XE: past it, the description, left where it is), and
+     * what lies between them where it is */
+    const int ch = s_anim_src.chosen;
+    float below = (float)SY1, first = -1;
+    for (int i = 0; i < s_anim_src.rows && i < 16; i++) {
+        const float y = MY(L_Y0) + i * MU(L_PITCH);
+        /* (selected plate spans [0.6, 33.0]; neighbours shift -3 above / +1 below, so bands never overlap) */
+        const float y0 = i == ch ? y + MU(0.4f)
+                       : (ch >= 0 && i < ch) ? y + MU(0.5f)
+                       : (ch >= 0 && i == ch + 1) ? y + MU(3.5f) : y + MU(1.0f);
+        const float y1 = i == ch ? y + MU(33.4f)
+                       : (ch >= 0 && i == ch - 1) ? y + MU(30.4f) : y + MU(L_PITCH + 1.0f);
+        float Y0 = (float)(int)(y0 * k), Y1 = fminf((float)(int)(y1 * k), (float)PAGE_TH);
+        if (Y0 < below)
+            Y0 = below;
+        if (Y1 <= Y0)
+            continue;
+        if (first < 0) {
+            first = Y0;
+            sl_add(0, 0, PAGE_TW, below, Y0, 0, below, 1, 1, 1, 0x1CC);
+        } else
+            sl_add(0, 0, (float)XE, below, Y0, 0, below, 1, 1, 1, 0x1CC);
+        const int d = dx[i] > 0 ? (int)lroundf(dx[i] * k) : 0;
+        sl_add(0, (float)d, (float)XE, Y0, Y1, 0, Y0, 1, 1, 1, 0x1CC);
+        below = Y1;
     }
-    #undef AN_BAND
+    if (first >= 0)
+        sl_add(0, (float)XE, PAGE_TW, first, below, (float)XE, first, 1, 1, 1, 0x1CC);
+    sl_add(0, 0, PAGE_TW, below, PAGE_TH, 0, below, 1, 1, 1, 0x1CC);
     for (int i = 0; i < s_anim_src.rows && i < 16; i++)
         s_an_dx[i] = dx[i] > 0 ? dx[i] : 0;
     s_an_rows = s_anim_src.rows < 16 ? s_anim_src.rows : 16;
-    upload(&s_tex[2], out);
     return 1;
 }
 
-static void pt_draw(void)
+/* The page: whole (its tiles), or while it slides in, its slices (page_anim) */
+static void page_sprite(void)
+{
+    if (!sl_ready() || (!s_sl_n && !pgt_ready())) {
+        sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
+        return;
+    }
+    if (!s_sl_n)                                       /* (still: the whole page, from its tiles) */
+        sl_add(0, 0, PAGE_TW, 0, PAGE_TH, 0, 0, 1, 1, 1, 0x1CC);
+    const float k = (float)PAGE_TW / PAGE_W, sc = PG_S / k;
+    for (int i = 0; i < s_sl_n; i++) {
+        const uint32_t d = s_sl_defs + i * 0x18;
+        const float tw = (float)s_sl[i].tw, th = (float)s_sl[i].th;
+        MEMF(d) = s_sl[i].X0 / tw;
+        MEMF(d + 4) = s_sl[i].Y0 / th;
+        MEMF(d + 8) = s_sl[i].X1 / tw;
+        MEMF(d + 12) = s_sl[i].Y1 / th;
+        MEM32(d + 0x10) = s_sl[i].tex;
+        MEM16(d + 0x14) = (uint16_t)s_sl[i].tw;        /* (its texture's size: the drawn size its texels' at sc) */
+        MEM16(d + 0x16) = (uint16_t)s_sl[i].th;
+        const float mx = PG_X + s_sl[i].DX / k * PG_S, my = PG_Y + s_sl[i].DY / k * PG_S;
+        const int xi = (int)floorf(mx), yi = (int)floorf(my);
+        s_sl[i].fx = mx - xi;                          /* (the sprite's place is whole units: the rest added to */
+        s_sl[i].fy = my - yi;                          /*  its corners, sl_verts, or the slices had seams) */
+        s_sl[i].w = (s_sl[i].X1 - s_sl[i].X0) * sc;    /* (its size as drawn: for sl_verts, before it is drawn) */
+        s_sl[i].h = (s_sl[i].Y1 - s_sl[i].Y0) * sc;
+        sprite(SL_SPRITE + i, xi, yi, s_sl[i].z, 0, sc, sc, 1.0f, s_sl[i].alpha);
+    }
+    s_sl_n = 0;
+}
+
+void pt_draw(void)
 {
     if (!cat_shown(s_cat)) {   /* (on Cheats, now locked: the next one) */
         s_cat = CAT_CHEAT + 1;
@@ -3835,6 +3515,13 @@ static void pt_draw(void)
         key = 0;
     }
 
+    if (key == K_BACK && was && !s_focus && s_row >= 0) {   /* B in a category: back to its name on the strip, the */
+        s_focus = 1;                                  /* pad kept (from the strip, B goes to the tabs as before) */
+        ngb_tab_take_pad();
+        s_row = -1;
+        play_sound(3);
+        key = 0;
+    }
     if (s_focus && !was)
         s_row = -1;                                   /* in: on the strip, the categories chosen from there */
     if (s_cat == CAT_CTL && s_row >= 0 && key)
@@ -3921,7 +3608,7 @@ static void pt_draw(void)
     }
     page_anim(0, s_cat);
     sel_glow(s_focus);                                 /* (the rows' blue moving with its row) */
-    sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
+    page_sprite();
 }
 
 /* ---------- Are you sure? ---------- */
@@ -4114,15 +3801,11 @@ int ngb_confirm_is_open(void) { return s_dlg_open; }
  * the game's own Button Settings, which knows only the controller and shows
  * the menus' keys. It has the pad while open (as a tab's page); B (Esc, a
  * right click) closes it and the menu goes back from the page under it. */
-#define OV_SPRITE (PT_SPRITE + 11)
-#define OV_TEX    (PT_TEX + 11)
-#define OV_X 99                       /* in the menu's 720x480: over the page, centred (450 x OV_S wide) */
-#define OV_Y 86
-#define OV_H 270                      /* of PAGE_H drawn */
-#define OV_S 1.16f                    /* drawn larger */
+
 static GuestTex s_ov_tex;
-static uint32_t s_ov_entry, s_ov_def;
-static int s_ov_open, s_ov_focus, s_ov_row, s_ov_drawn = -1;
+uint32_t s_ov_entry, s_ov_def;
+int s_ov_open;
+static int s_ov_focus, s_ov_row, s_ov_drawn = -1;
 void ngb_tab_give_pad_back(void);     /* src/ingame_menu.c */
 
 static int ov_ready(void)
@@ -4240,10 +3923,7 @@ int ngb_controls_panel_open(void) { return s_ov_open > 0; }
  * A page with more rows than it shows (src/pc_menu.c, pc_scroll_window): a small triangle over its first row shown
  * while rows are above it, and under its last while rows are below, in the silver of the game's own arrows (the
  * Costume Selection's), over a dark edge as the menu's letters have. One texture, the up one in its top half. */
-#define SM_SPRITE (PT_SPRITE + 14)    /* the up one; the down one SM_SPRITE2 */
-#define SM_SPRITE2 (PT_SPRITE + 16)
-#define SM_TEX    (PT_TEX + 14)       /* the up one's; the down one's SM_TEX2 */
-#define SM_TEX2   (PT_TEX + 16)
+
 #define SM_W 28                       /* in the menu's 720x480 */
 #define SM_H 13
 #define SM_TW 64                      /* their textures */
@@ -4251,7 +3931,7 @@ int ngb_controls_panel_open(void) { return s_ov_open > 0; }
 static GuestTex s_sm_tex[2];
 static volatile uint64_t s_sm_ms;     /* when the marks were last drawn, and where (the menu's units) */
 static volatile float s_sm_at[2], s_sm_cx;
-static uint32_t s_sm_entry[2], s_sm_def[2];
+uint32_t s_sm_entry[2], s_sm_def[2];
 
 /* How much of the texel (x, y) of a half (64 x 32, the tip at the top) the triangle covers, grown by g texels */
 static float sm_cover(int x, int y, float g)
@@ -4304,15 +3984,11 @@ static int sm_ready(void)
  *
  * As the game's lists light their chosen item: a blue inside its plate, pulsing. The page is drawn only when it
  * changes, so the blue is a sprite of its own, under the page (its plates' insides let it through), each frame. */
-#define GL_SPRITE (PT_SPRITE + 17)
-#define GL_TEX    (PT_TEX + 17)
-#define GH_SPRITE (PT_SPRITE + 18)    /* + 1 the chosen category's letters (s_head; + 0 unused) */
 #define HEAD_GLOW 0xBA                /* the game's haze behind a chosen sub-page's name (its Weapon page's strip) */
-#define GH_TEX    (PT_TEX + 18)
 #define GL_TW GLM_W
 #define GL_TH GLM_H
 static GuestTex s_gl_tex;
-static uint32_t s_gl_entry, s_gl_def;
+uint32_t s_gl_entry, s_gl_def;
 
 static int gl_ready(void)
 {
@@ -4343,7 +4019,7 @@ static int gl_ready(void)
 }
 
 static GuestTex s_gh_tex;
-static uint32_t s_gh_entry, s_gh_def;
+uint32_t s_gh_entry, s_gh_def;
 
 static int gh_ready(void)
 {
@@ -4547,10 +4223,9 @@ void ngb_sprite_range_dump(void)
  * as a dark silhouette, the costume's name across it in the game's letters. A picture of the player's own, in the
  * texture packs' folder (NV2A_TEX_REPLACE, <data>/textures: costume_shinobi / costume_future, .png or .dds), is
  * shown instead, without the name; it is drawn at the game's pictures' size (256 x 512: that shape, or twice it). */
-#define CP_SPRITE (PT_SPRITE + 12)    /* + 0..1: costumes 1-2 */
-#define CP_TEX    (PT_TEX + 12)
+
 static GuestTex s_cp_tex[2];
-static uint32_t s_cp_entry[2], s_cp_def[2];
+uint32_t s_cp_entry[2], s_cp_def[2];
 static int s_cp_failed;
 static const char *const s_cp_name[2] = { "SHINOBI", "FUTURE" };
 static const char *const s_cp_file[2] = { "costume_shinobi", "costume_future" };
@@ -4876,14 +4551,13 @@ int ngb_cheats_ask_tick(void)
  * it equips or unequips it -- the Talisman of Rebirth setting (43, settings.ini talisman_of_rebirth; src/cheats.c
  * sub_002FD3E0 reads it as Ryu falls) -- and "Equipped" or "Not Equipped" is shown over the page, by its count.
  * Each frame the page's hint is drawn with the talisman chosen. */
-#define TL_SPRITE (PT_SPRITE + 15)
-#define TL_TEX    (PT_TEX + 15)
+
 #define TL_W 150                      /* in the menu's 720x480 */
 #define TL_H 24
 #define TL_TW 512                     /* its texture */
 #define TL_TH 128
 static GuestTex s_tl_tex;
-static uint32_t s_tl_def, s_tl_entry;
+uint32_t s_tl_def, s_tl_entry;
 
 static int tl_ready(void)
 {
@@ -5013,10 +4687,10 @@ static void draw_exit_page(int focused, int row, int armed)
     s_anim_src.chosen = chosen;
     s_anim_src.strip = 0;
     s_anim_src.x1 = MX(DESC_X - 2);
-    upload(&s_tex[2], px);
+    page_upload(px);
 }
 
-static void pt_exit_draw(void)
+void pt_exit_draw(void)
 {
     if (ngb_confirm_is_open()) {                       /* Are you sure? (over the page, without its help line) */
         if (s_drawn.page != 1 || s_drawn.row != -2) {
@@ -5026,7 +4700,7 @@ static void pt_exit_draw(void)
         }
         page_anim(1, 0);                              /* (kept going: else, the box gone, it started again) */
         sel_glow(s_focus);
-        sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
+        page_sprite();
         int r = ngb_confirm_tick();
         if (r == 1) {
             if (s_exit_row == 1)
@@ -5110,7 +4784,7 @@ static void pt_exit_draw(void)
     }
     page_anim(1, 0);
     sel_glow(s_focus);
-    sprite(PT_SPRITE + 2, PG_X, PG_Y, 0x1CC, 0, PG_S, PG_S, 1.0f, 1.0f);
+    page_sprite();
 }
 
 /* What the mouse points at: 0 the Settings page, 1 Exit's, 2 the box. */
@@ -5201,7 +4875,7 @@ void ngb_pause_tab_init(void)
 /* The tab row's last row: 6 once there is a seventh tab to show; the row
  * before it Options (nothing: 0xFF, the engine opens no page) then, Exit's
  * own (close) while there is none. */
-static void pt_rows(void)
+void pt_rows(void)
 {
     if (!s_pages)
         return;
@@ -5216,3274 +4890,3 @@ static void pt_rows(void)
 }
 
 
-/* ---------- the lifted functions ---------- */
-
-/**
- * sub_00182240
- * Original: 0x00182240 - 0x001823D3 (403 bytes, 119 insns)
- * CC: cdecl, 0 params, returns int_or_void
- * Frame: fpo_leaf
- */
-void sub_00182240(void)
-{
-    RECOMP_ENTRY(0x00182240u);
-    int _flags = 0; /* fallback flag var */
-    uint32_t _fa = 0, _fb = 0;
-    int32_t _fas = 0, _fbs = 0;
-    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
-
-loc_00182240: ;
-    _fb = (uint32_t)(0x48) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    esp = esp - 0x48;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edi, 0 (32-bit) */
-    eax = MEM32(0x41CCD8);
-    PUSH32(esp, ebx);
-    ebx = 2;
-    MEM32(esp + 0x48) = eax;
-    PUSH32(esp, esi);
-    MEM8(esp + 0x44) = LO8(ebx);
-    MEM8(esp + 0x45) = LO8(ebx);
-    MEM8(esp + 0x46) = LO8(ebx);
-    MEM8(esp + 0x47) = LO8(ebx);
-    MEM8(esp + 0x48) = LO8(ebx);
-    MEM8(esp + 0x49) = LO8(ebx);
-    pt_rows();                                       /* Settings: */
-    if (pt_tabs() == 7) MEM8(esp + 0x4A) = LO8(ebx); /* Settings: a seventh */
-    if (CMP_EQ(_fa, _fb)) goto loc_00182278; /* je: equal / zero */
-
-loc_0018226F: ;
-    eax = ZX8(MEM8(edx + 1));
-    MEM8(esp + eax + 0x44) = 3;
-
-loc_00182278: ;
-    SET_LO8(eax, MEM8(edx + 1));
-    ecx = esp + 0x44;
-    MEM32(esp + 0x10) = ecx;
-    ecx = ZX8(LO8(eax));
-    MEM32(esp + 0x20) = ecx;
-    SET_LO8(ecx, MEM8(edx + 2));
-    esi = ZX8(LO8(ecx));
-    MEM32(esp + 0x24) = esi;
-    esi = MEM32(0xDA41C8);
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, 1 (32-bit) */
-    MEM16(esp + 0x36) = LO16(ebx);
-    MEM16(esp + 0x38) = 0;
-    MEM32(esp + 0x28) = (uint32_t)pt_tabs();         /* Settings: was 6 */
-    if (CMP_NE(_fa, _fb)) goto loc_001822CE; /* jne: not equal / not zero */
-
-loc_001822B3: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 4 (8-bit) */
-    SET_LO16(ecx, LO16(ebx));
-    MEM16(esp + 0x3E) = LO16(ecx);
-    if (CMP_NE(_fa, _fb)) goto loc_0018232A; /* jne: not equal / not zero */
-
-loc_001822BF: ;
-    SET_LO8(eax, MEM8(0xDA420A));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0 (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0018232A; /* je: equal / zero */
-
-loc_001822C8: ;
-    SET_LO16(ecx, 0x11);
-    goto loc_00182325;
-
-loc_001822CE: ;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(3) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, 3 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_001822D8; /* jne: not equal / not zero */
-
-loc_001822D3: ;
-    SET_LO16(ecx, LO16(esi));
-    goto loc_00182325;
-
-loc_001822D8: ;
-    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(LO8(eax)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), LO8(eax) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_001822E2; /* je: equal / zero */
-
-loc_001822DC: ;
-    SET_LO16(ecx, 9);
-    goto loc_00182325;
-
-loc_001822E2: ;
-    _fa = (uint32_t)(MEM8(edx + 0xC)) & 0xFFu; _fb = (uint32_t)(0xFF) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(edx + 0xC), 0xFF (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_001822EE; /* je: equal / zero */
-
-loc_001822E8: ;
-    SET_LO16(ecx, 5);
-    goto loc_00182325;
-
-loc_001822EE: ;
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edi, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00182322; /* je: equal / zero */
-
-loc_001822F2: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 4 (8-bit) */
-    SET_LO8(ecx, MEM8(0xDA420B));
-    SET_LO8(edx, MEM8(0xDA420A));
-    if (CMP_NE(_fa, _fb)) goto loc_00182322; /* jne: not equal / not zero */
-
-loc_00182302: ;
-    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(LO8(edx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), LO8(edx) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00182310; /* je: equal / zero */
-
-loc_00182306: ;
-    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), 0 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00182310; /* jne: not equal / not zero */
-
-loc_0018230A: ;
-    SET_LO16(ecx, 0xB);
-    goto loc_00182325;
-
-loc_00182310: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 4 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00182322; /* jne: not equal / not zero */
-
-loc_00182314: ;
-    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(LO8(edx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), LO8(edx) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00182322; /* je: equal / zero */
-
-loc_00182318: ;
-    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(0) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), 0 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00182322; /* jne: not equal / not zero */
-
-loc_0018231C: ;
-    SET_LO16(ecx, 0xC);
-    goto loc_00182325;
-
-loc_00182322: ;
-    SET_LO16(ecx, 0); /* xor self */
-    _fa = (uint32_t)(LO16(ecx)) & 0xFFFFu; _fas = (int32_t)(int16_t)(_fa); /* xor result */
-
-loc_00182325: ;
-    MEM16(esp + 0x3E) = LO16(ecx);
-
-loc_0018232A: ;
-    edx = esp + 8;
-    PUSH32(esp, edx);
-    MEM16(esp + 0x38) = (uint16_t)pt_tabs();         /* Settings: was 6 */
-    MEM32(esp + 0x30) = 0;
-    MEM16(esp + 0xC) = LO16(ecx);
-    MEM16(esp + 0xE) = LO16(ebx);
-    PUSH32(esp, 0x0018234Du); RECOMP_ABI_CALL(0x0020B1D0u, sub_0020B1D0); /* call 0x0020B1D0 */
-
-loc_0018234D: ;
-    eax = esp + 0x14;
-    PUSH32(esp, eax);
-    PUSH32(esp, 0x00182357u); RECOMP_ABI_CALL(0x0020CDA0u, sub_0020CDA0); /* call 0x0020CDA0 */
-
-loc_00182357: ;
-    ecx = MEM32(0xDA41E8);
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    POP32(esp, esi);
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 1 (32-bit) */
-    eax = MEM32(0x42A8E4);
-    POP32(esp, ebx);
-    if (CMP_NE(_fa, _fb)) goto loc_001823A3; /* jne: not equal / not zero */
-
-loc_0018236C: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test eax, ecx (32-bit) */
-    if (TEST_Z(_fa, _fb)) goto loc_0018237A; /* je: equal / zero */
-
-loc_00182370: ;
-    ecx = MEM32(0xDA4218);
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test ecx, eax (32-bit) */
-    if (TEST_NZ(_fa, _fb)) goto loc_001823C6; /* jne: not equal / not zero */
-
-loc_0018237A: ;
-    edx = MEM32(0xDA41E8);
-    ecx = MEM32(0xDA4218);
-    edx = edx | eax;
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    ecx = ecx | eax;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    MEM32(0xDA41E8) = edx;
-    MEM32(0xDA4218) = ecx;
-    ecx = MEM32(esp + 0x44);
-    PUSH32(esp, 0x0018239Fu); RECOMP_ABI_CALL(0x00379C29u, sub_00379C29); /* call 0x00379C29 */
-
-loc_0018239F: ;
-    _fb = (uint32_t)(0x48) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 0x48;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    esp += 4; return; /* ret */
-
-loc_001823A3: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test eax, ecx (32-bit) */
-    ecx = MEM32(0x42A904);
-    if (TEST_Z(_fa, _fb)) goto loc_001823B3; /* je: equal / zero */
-
-loc_001823AD: ;
-    MEM32(0xDA41E8) = MEM32(0xDA41E8) & ecx;
-    _fa = (uint32_t)(MEM32(0xDA41E8)) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-
-loc_001823B3: ;
-    edx = MEM32(0xDA4218);
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(edx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test eax, edx (32-bit) */
-    if (TEST_Z(_fa, _fb)) goto loc_001823C6; /* je: equal / zero */
-
-loc_001823BD: ;
-    eax = edx;
-    eax = eax & ecx;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    MEM32(0xDA4218) = eax;
-
-loc_001823C6: ;
-    ecx = MEM32(esp + 0x44);
-    PUSH32(esp, 0x001823CFu); RECOMP_ABI_CALL(0x00379C29u, sub_00379C29); /* call 0x00379C29 */
-
-loc_001823CF: ;
-    _fb = (uint32_t)(0x48) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 0x48;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    esp += 4; return; /* ret */
-
-}
-
-/**
- * sub_0020CDA0
- * Original: 0x0020CDA0 - 0x0020D618 (2168 bytes, 487 insns)
- * CC: cdecl, 0 params, returns int_or_void
- * Frame: standard_frame
- */
-void sub_0020CDA0(void)
-{
-    RECOMP_ENTRY(0x0020CDA0u);
-    uint32_t ebp = 0;
-    ebp = g_ebp;  /* prologue saves caller's frame */
-    int _flags = 0; /* fallback flag var */
-    uint32_t _fa = 0, _fb = 0;
-    int32_t _fas = 0, _fbs = 0;
-    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
-    #define fp_push(v) do { double _fp_value = (v); \
-        g_fp_top = (g_fp_top + 7u) & 7u; \
-        g_fp_stack[g_fp_top] = _fp_value; } while (0)
-    #define fp_pop() (g_fp_top = (g_fp_top + 1u) & 7u)
-    #define fp_top() g_fp_stack[g_fp_top]
-    #define fp_st(i) g_fp_stack[(g_fp_top + (i)) & 7u]
-    #define fp_st1() fp_st(1)
-
-loc_0020CDA0: ;
-    PUSH32(esp, ebp);
-    ebp = esp;
-    g_ebp = ebp; /* publish frame for frameless callees */
-    g_seh_ebp = ebp;
-    esp = esp & 0xFFFFFFF0u;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    _fb = (uint32_t)(0xA4) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    esp = esp - 0xA4;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    PUSH32(esp, ebx);
-    ebx = MEM32(ebp + 8);
-    PUSH32(esp, esi);
-    PUSH32(esp, edi);
-    eax = ebx;
-    esi = 0x8DB948;
-    MEM32(esp + 0x98) = 0x17B;
-    MEM32(esp + 0x9C) = 0x17A;
-    MEM32(esp + 0xA0) = 0x178;
-    MEM32(esp + 0xA4) = 0x17C;
-    MEM32(esp + 0xA8) = 0x179;
-    MEM32(esp + 0xAC) = 0x177;
-    MEM32(esp + 0x80) = 0x181;
-    MEM32(esp + 0x84) = 0x180;
-    MEM32(esp + 0x88) = 0x17E;
-    MEM32(esp + 0x8C) = 0x182;
-    MEM32(esp + 0x90) = 0x17F;
-    MEM32(esp + 0x94) = 0x17D;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020CE42u); RECOMP_ABI_CALL(0x0020C6F0u, sub_0020C6F0); /* call 0x0020C6F0 */
-
-loc_0020CE42: ;
-
-    esi = MEM32(0x8DB970);
-    esi++;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    MEM32(esp + 0x54) = eax;
-    eax = MEM32(0x8DB844);
-    MEM32(0x8DB970) = esi;
-    ecx = ZX16(MEM16(ebx + 0x24));
-    edi = 0; /* xor self */
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    MEM32(0x8DB8AC) = eax;
-    eax = 0; /* xor self */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(edi) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, edi (32-bit) */
-    MEM32(0x8DB844) = edi;
-    if (CMP_BE(_fa, _fb)) goto loc_0020CE86; /* jbe: below or equal (unsigned <=) */
-
-loc_0020CE6F: ;
-    edx = MEM32(ebx);
-
-loc_0020CE71: ;
-    _fa = (uint32_t)(MEM8(edx + eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(edx + eax), 3 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0020CE81; /* jne: not equal / not zero */
-
-loc_0020CE77: ;
-    MEM32(0x8DB844) = 1;
-
-loc_0020CE81: ;
-    eax++;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, ecx (32-bit) */
-    if (CMP_B(_fa, _fb)) goto loc_0020CE71; /* jb: below (unsigned <) */
-
-loc_0020CE86: ;
-    _fa = (uint32_t)(MEM32(ebx + 0x10)) & 0xFFFFFFFFu; _fb = EXIT_TAB; /* Settings: Exit's row */
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(ebx + 0x10), 5 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0020CE92; /* jne: not equal / not zero */
-
-loc_0020CE8C: ;
-    MEM32(0x8DB8B0) = edi;
-
-loc_0020CE92: ;
-    SET_LO16(ebx, MEM16(0x8DB962));
-    xmm1 = XMM_ZERO(); /* xorps self = zero */
-    xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
-    eax = MEM32(0x8DB934);
-    _fb = (uint32_t)(0x2C) & 0xFFFFu; _fbs = (int32_t)(int16_t)(_fb); /* add source, before the write */
-    SET_LO16(ebx, LO16(ebx) + 0x2C);
-    _fa = (uint32_t)(LO16(ebx)) & 0xFFFFu; _fas = (int32_t)(int16_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(edi) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, edi (32-bit) */
-    MEMF(esp + 0x34) = xmm1.f[0]; /* movss */
-    xmm1 = XMM_SCALAR(MEMF(0x414BF4)); /* movss */
-    MEM32(esp + 0x10) = 0x16F;
-    MEM16(esp + 0x14) = 0x34;
-    MEM16(esp + 0x16) = LO16(ebx);
-    MEM16(esp + 0x18) = 0x1D6;
-    MEM8(esp + 0x1A) = 0;
-    MEM8(esp + 0x1B) = 1;
-    MEM8(esp + 0x1C) = 1;
-    MEM32(esp + 0x20) = edi;
-    MEMF(esp + 0x24) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x28) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x2C) = xmm0.f[0]; /* movss */
-    MEM32(esp + 0x38) = 0xFFFFFFFFu;
-    MEMF(esp + 0x30) = xmm1.f[0]; /* movss */
-    if (CMP_NE(_fa, _fb)) goto loc_0020CF1B; /* jne: not equal / not zero */
-
-loc_0020CF0D: ;
-    xmm1 = XMM_SCALAR(MEMF(0x414AB4)); /* movss */
-    MEMF(esp + 0x2C) = xmm1.f[0]; /* movss */
-
-loc_0020CF1B: ;
-    _fa = (uint32_t)(MEM32(0x43B490)) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0x43B490), 1 (32-bit) */
-    ecx = MEM32(0x8F7DFC);
-    if (CMP_NE(_fa, _fb)) goto loc_0020CF81; /* jne: not equal / not zero */
-
-loc_0020CF2A: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(MEM32(0x8F7DF8)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, MEM32(0x8F7DF8) (32-bit) */
-    if (CMP_AE(_fa, _fb)) goto loc_0020CF81; /* jae: above or equal (unsigned >=) */
-
-loc_0020CF32: ;
-    eax = MEM32(0x8F7DF4);
-    esi = ecx;
-    esi = (uint32_t)((int32_t)esi * (int32_t)0x70);
-    _fb = (uint32_t)(eax) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esi = esi + eax;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = MEM32(0x8F7DF0);
-    ecx = ecx << 4;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    PUSH32(esp, edi);
-    _fb = (uint32_t)(eax) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    ecx = ecx + eax;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    PUSH32(esp, edi);
-    eax = esp + 0x18;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020CF53u); RECOMP_ABI_CALL(0x002216B0u, sub_002216B0); /* call 0x002216B0 */
-
-loc_0020CF53: ;
-    ecx = MEM32(0x8F7DFC);
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0020CF79; /* je: equal / zero */
-
-loc_0020CF60: ;
-    eax = 0x1D6;
-    edx = 0; /* xor self */
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020CF6Cu); RECOMP_ABI_CALL(0x00221170u, sub_00221170); /* call 0x00221170 */
-
-loc_0020CF6C: ;
-    ecx = MEM32(0x8F7DFC);
-    ecx++;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    MEM32(0x8F7DFC) = ecx;
-
-loc_0020CF79: ;
-    xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
-
-loc_0020CF81: ;
-    xmm1 = XMM_ZERO(); /* xorps self = zero */
-    _fa = (uint32_t)(MEM32(0x8DB934)) & 0xFFFFFFFFu; _fb = (uint32_t)(edi) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0x8DB934), edi (32-bit) */
-    MEMF(esp + 0x34) = xmm1.f[0]; /* movss */
-    xmm1 = XMM_SCALAR(MEMF(0x414BF4)); /* movss */
-    MEM32(esp + 0x10) = 0x170;
-    MEM16(esp + 0x14) = 0x27C;
-    MEM16(esp + 0x16) = LO16(ebx);
-    MEM16(esp + 0x18) = 0x1D6;
-    MEM8(esp + 0x1A) = 0;
-    MEM8(esp + 0x1B) = 1;
-    MEM8(esp + 0x1C) = 1;
-    MEM32(esp + 0x20) = edi;
-    MEMF(esp + 0x24) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x28) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x2C) = xmm0.f[0]; /* movss */
-    MEM32(esp + 0x38) = 0xFFFFFFFFu;
-    MEMF(esp + 0x30) = xmm1.f[0]; /* movss */
-    if (CMP_NE(_fa, _fb)) goto loc_0020CFF6; /* jne: not equal / not zero */
-
-loc_0020CFE8: ;
-    xmm1 = XMM_SCALAR(MEMF(0x414AB4)); /* movss */
-    MEMF(esp + 0x2C) = xmm1.f[0]; /* movss */
-
-loc_0020CFF6: ;
-    _fa = (uint32_t)(MEM32(0x43B490)) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0x43B490), 1 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0020D058; /* jne: not equal / not zero */
-
-loc_0020CFFF: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(MEM32(0x8F7DF8)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, MEM32(0x8F7DF8) (32-bit) */
-    if (CMP_AE(_fa, _fb)) goto loc_0020D058; /* jae: above or equal (unsigned >=) */
-
-loc_0020D007: ;
-    edx = MEM32(0x8F7DF4);
-    ebx = MEM32(0x8F7DF0);
-    esi = ecx;
-    esi = (uint32_t)((int32_t)esi * (int32_t)0x70);
-    ecx = ecx << 4;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    PUSH32(esp, edi);
-    PUSH32(esp, edi);
-    _fb = (uint32_t)(edx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esi = esi + edx;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fb = (uint32_t)(ebx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    ecx = ecx + ebx;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = esp + 0x18;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D02Au); RECOMP_ABI_CALL(0x002216B0u, sub_002216B0); /* call 0x002216B0 */
-
-loc_0020D02A: ;
-    ecx = MEM32(0x8F7DFC);
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0020D050; /* je: equal / zero */
-
-loc_0020D037: ;
-    eax = 0x1D6;
-    edx = 0; /* xor self */
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D043u); RECOMP_ABI_CALL(0x00221170u, sub_00221170); /* call 0x00221170 */
-
-loc_0020D043: ;
-    ecx = MEM32(0x8F7DFC);
-    ecx++;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    MEM32(0x8F7DFC) = ecx;
-
-loc_0020D050: ;
-    xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
-
-loc_0020D058: ;
-    xmm1 = XMM_ZERO(); /* xorps self = zero */
-    ebx = 0; /* xor self */
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    SET_LO16(ebx, MEM16(0x8DB962));
-    _fb = (uint32_t)(0x16) & 0xFFFFu; _fbs = (int32_t)(int16_t)(_fb); /* add source, before the write */
-    SET_LO16(ebx, LO16(ebx) + 0x16);
-    _fa = (uint32_t)(LO16(ebx)) & 0xFFFFu; _fas = (int32_t)(int16_t)(_fa); /* add result */
-    eax = 1;
-    MEM32(0x8DB934) = eax;
-    MEM32(esp + 0x10) = 0x171;
-    MEM16(esp + 0x14) = LO16(edi);
-    MEM16(esp + 0x18) = 0x1CC;
-    MEM8(esp + 0x1A) = 0;
-    edx = ebx + -4;
-    MEM16(esp + 0x16) = LO16(edx);
-    _fa = (uint32_t)(MEM32(0x43B490)) & 0xFFFFFFFFu; _fb = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0x43B490), eax (32-bit) */
-    MEM8(esp + 0x1B) = LO8(eax);
-    MEM8(esp + 0x1C) = LO8(eax);
-    MEM32(esp + 0x20) = edi;
-    MEMF(esp + 0x24) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x28) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x2C) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x30) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x34) = xmm1.f[0]; /* movss */
-    MEM32(esp + 0x38) = 0xFFFFFFFFu;
-    if (CMP_NE(_fa, _fb)) goto loc_0020D124; /* jne: not equal / not zero */
-
-loc_0020D0CD: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(MEM32(0x8F7DF8)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, MEM32(0x8F7DF8) (32-bit) */
-    if (CMP_AE(_fa, _fb)) goto loc_0020D124; /* jae: above or equal (unsigned >=) */
-
-loc_0020D0D5: ;
-    eax = MEM32(0x8F7DF4);
-    esi = ecx;
-    esi = (uint32_t)((int32_t)esi * (int32_t)0x70);
-    _fb = (uint32_t)(eax) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esi = esi + eax;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = MEM32(0x8F7DF0);
-    ecx = ecx << 4;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    PUSH32(esp, edi);
-    _fb = (uint32_t)(eax) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    ecx = ecx + eax;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    PUSH32(esp, edi);
-    eax = esp + 0x18;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D0F6u); RECOMP_ABI_CALL(0x002216B0u, sub_002216B0); /* call 0x002216B0 */
-
-loc_0020D0F6: ;
-    ecx = MEM32(0x8F7DFC);
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0020D11C; /* je: equal / zero */
-
-loc_0020D103: ;
-    eax = 0x1CC;
-    edx = 0; /* xor self */
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D10Fu); RECOMP_ABI_CALL(0x00221170u, sub_00221170); /* call 0x00221170 */
-
-loc_0020D10F: ;
-    ecx = MEM32(0x8F7DFC);
-    ecx++;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    MEM32(0x8F7DFC) = ecx;
-
-loc_0020D11C: ;
-    xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
-
-loc_0020D124: ;
-    xmm1 = XMM_ZERO(); /* xorps self = zero */
-    eax = ebx + 0xA;
-    MEM16(esp + 0x16) = LO16(eax);
-    _fa = (uint32_t)(MEM32(0x43B490)) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0x43B490), 1 (32-bit) */
-    MEMF(esp + 0x34) = xmm1.f[0]; /* movss */
-    xmm1 = XMM_SCALAR(MEMF(0x415E78)); /* movss */
-    MEM32(esp + 0x10) = 0x172;
-    MEM16(esp + 0x14) = 0xFF;
-    MEM16(esp + 0x18) = 0x1CC;
-    MEM8(esp + 0x1A) = 0;
-    MEM8(esp + 0x1B) = 1;
-    MEM8(esp + 0x1C) = 1;
-    MEM32(esp + 0x20) = edi;
-    MEMF(esp + 0x28) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x2C) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x30) = xmm0.f[0]; /* movss */
-    MEM32(esp + 0x38) = 0xFFFFFFFFu;
-    MEMF(esp + 0x24) = xmm1.f[0]; /* movss */
-    if (CMP_NE(_fa, _fb)) goto loc_0020D1E6; /* jne: not equal / not zero */
-
-loc_0020D18F: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(MEM32(0x8F7DF8)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, MEM32(0x8F7DF8) (32-bit) */
-    if (CMP_AE(_fa, _fb)) goto loc_0020D1E6; /* jae: above or equal (unsigned >=) */
-
-loc_0020D197: ;
-    eax = MEM32(0x8F7DF4);
-    esi = ecx;
-    esi = (uint32_t)((int32_t)esi * (int32_t)0x70);
-    _fb = (uint32_t)(eax) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esi = esi + eax;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = MEM32(0x8F7DF0);
-    ecx = ecx << 4;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    PUSH32(esp, edi);
-    _fb = (uint32_t)(eax) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    ecx = ecx + eax;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    PUSH32(esp, edi);
-    eax = esp + 0x18;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D1B8u); RECOMP_ABI_CALL(0x002216B0u, sub_002216B0); /* call 0x002216B0 */
-
-loc_0020D1B8: ;
-    ecx = MEM32(0x8F7DFC);
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0020D1DE; /* je: equal / zero */
-
-loc_0020D1C5: ;
-    eax = 0x1CC;
-    edx = 0; /* xor self */
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D1D1u); RECOMP_ABI_CALL(0x00221170u, sub_00221170); /* call 0x00221170 */
-
-loc_0020D1D1: ;
-    ecx = MEM32(0x8F7DFC);
-    ecx++;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    MEM32(0x8F7DFC) = ecx;
-
-loc_0020D1DE: ;
-    xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
-
-loc_0020D1E6: ;
-    eax = MEM32(0x43B490);
-    MEMF(esp + 0x28) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x2C) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x30) = xmm0.f[0]; /* movss */
-    xmm0 = XMM_ZERO(); /* xorps self = zero */
-    _fb = (uint32_t)(0x4A) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    ebx = ebx + 0x4A;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 1 (32-bit) */
-    MEMF(esp + 0x34) = xmm0.f[0]; /* movss */
-    xmm0 = XMM_SCALAR(MEMF(0x415E78)); /* movss */
-    MEM32(esp + 0x10) = 0x173;
-    MEM16(esp + 0x14) = 0xFF;
-    MEM16(esp + 0x16) = LO16(ebx);
-    MEM16(esp + 0x18) = 0x1CC;
-    MEM8(esp + 0x1A) = 0;
-    MEM8(esp + 0x1B) = 1;
-    MEM8(esp + 0x1C) = 1;
-    MEM32(esp + 0x20) = edi;
-    MEM32(esp + 0x38) = 0xFFFFFFFFu;
-    MEMF(esp + 0x24) = xmm0.f[0]; /* movss */
-    if (CMP_NE(_fa, _fb)) goto loc_0020D29C; /* jne: not equal / not zero */
-
-loc_0020D252: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(MEM32(0x8F7DF8)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, MEM32(0x8F7DF8) (32-bit) */
-    if (CMP_AE(_fa, _fb)) goto loc_0020D29C; /* jae: above or equal (unsigned >=) */
-
-loc_0020D25A: ;
-    edx = MEM32(0x8F7DF4);
-    ebx = MEM32(0x8F7DF0);
-    esi = ecx;
-    esi = (uint32_t)((int32_t)esi * (int32_t)0x70);
-    ecx = ecx << 4;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    PUSH32(esp, edi);
-    PUSH32(esp, edi);
-    _fb = (uint32_t)(edx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esi = esi + edx;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fb = (uint32_t)(ebx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    ecx = ecx + ebx;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = esp + 0x18;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D27Du); RECOMP_ABI_CALL(0x002216B0u, sub_002216B0); /* call 0x002216B0 */
-
-loc_0020D27D: ;
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0020D29C; /* je: equal / zero */
-
-loc_0020D284: ;
-    ecx = MEM32(0x8F7DFC);
-    eax = 0x1CC;
-    edx = 0; /* xor self */
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D296u); RECOMP_ABI_CALL(0x00221170u, sub_00221170); /* call 0x00221170 */
-
-loc_0020D296: ;
-    MEM32(0x8F7DFC) = MEM32(0x8F7DFC) + 1;
-    _fa = (uint32_t)(MEM32(0x8F7DFC)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-
-loc_0020D29C: ;
-    SET_LO16(eax, MEM16(0x8DB962));
-    SET_LO16(ecx, MEM16(0x977680));
-    _fb = (uint32_t)(0xA) & 0xFFFFu; _fbs = (int32_t)(int16_t)(_fb); /* add source, before the write */
-    SET_LO16(eax, LO16(eax) + 0xA);
-    _fa = (uint32_t)(LO16(eax)) & 0xFFFFu; _fas = (int32_t)(int16_t)(_fa); /* add result */
-    MEM16(esp + 0x6A) = LO16(eax);
-    eax = 0x80FFFFFFu;
-    esi = esp + 0x58;
-    ebx = 0x8F7DF0;
-    MEM16(esp + 0x68) = LO16(edi);
-    MEM16(esp + 0x6C) = LO16(ecx);
-    MEM16(esp + 0x6E) = 0x17;
-    MEM8(esp + 0x74) = 0;
-    MEM32(esp + 0x78) = edi;
-    MEM16(esp + 0x70) = LO16(edi);
-    MEM32(esp + 0x5C) = 0xFFFFFF;
-    MEM32(esp + 0x60) = eax;
-    MEM32(esp + 0x64) = eax;
-    MEM32(esp + 0x7C) = 1;
-    MEM32(esp + 0x58) = eax;
-    MEM16(esp + 0x72) = 0x1CB;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D307u); RECOMP_ABI_CALL(0x00222250u, sub_00222250); /* call 0x00222250 */
-
-loc_0020D307: ;
-    SET_LO16(eax, MEM16(0x8DB962));
-    ecx = MEM32(ebp + 8);
-    _fb = (uint32_t)(MEM16(0x43A038)) & 0xFFFFu; _fbs = (int32_t)(int16_t)(_fb); /* add source, before the write */
-    SET_LO16(eax, LO16(eax) + MEM16(0x43A038));
-    _fa = (uint32_t)(LO16(eax)) & 0xFFFFu; _fas = (int32_t)(int16_t)(_fa); /* add result */
-    edi = 0; /* xor self */
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    _fa = (uint32_t)(MEM16(ecx + 0x24)) & 0xFFFFu; _fb = (uint32_t)(LO16(edi)) & 0xFFFFu;
-    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(ecx + 0x24), LO16(edi) (16-bit) */
-    if (CMP_BE(_fa, _fb)) goto loc_0020D5EA; /* jbe: below or equal (unsigned <=) */
-
-loc_0020D323: ;
-    xmm0 = XMM_ZERO(); /* xorps self = zero */
-    ebx = MEM32(0x8F7DFC);
-    MEMF(esp + 0x34) = xmm0.f[0]; /* movss */
-    xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
-    MEM16(esp + 0x16) = LO16(eax);
-    MEM8(esp + 0x1B) = 1;
-    MEM8(esp + 0x1C) = 1;
-    MEM32(esp + 0x20) = edi;
-    MEM32(esp + 0x38) = 0xFFFFFFFFu;
-    MEMF(esp + 0x30) = xmm0.f[0]; /* movss */
-    MEM8(esp + 0x1A) = 0x10;
-    MEM32(esp + 0x40) = 0x8DB980;
-    MEM32(esp + 0x4C) = 0x38;
-    goto loc_0020D380;
-
-loc_0020D372: ;
-    xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
-    /* nop */
-
-loc_0020D380: ;
-    eax = MEM32(ecx + 0x10);
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(edi) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, edi (32-bit) */
-    MEMF(esp + 0x48) = xmm0.f[0]; /* movss */
-    MEM32(esp + 0x3C) = 0;
-    if (CMP_NE(_fa, _fb)) goto loc_0020D39D; /* jne: not equal / not zero */
-
-loc_0020D395: ;
-    MEMF(esp + 0x44) = xmm0.f[0]; /* movss */
-    goto loc_0020D3BD;
-
-loc_0020D39D: ;
-    ecx = MEM32(0x8DB844);
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0 (32-bit) */
-    xmm0 = XMM_SCALAR(MEMF(0x414BF4)); /* movss */
-    MEMF(esp + 0x44) = xmm0.f[0]; /* movss */
-    if (CMP_EQ(_fa, _fb)) goto loc_0020D3C3; /* je: equal / zero */
-
-loc_0020D3B5: ;
-    xmm0 = XMM_SCALAR(MEMF(0x414BB4)); /* movss */
-
-loc_0020D3BD: ;
-    MEMF(esp + 0x48) = xmm0.f[0]; /* movss */
-
-loc_0020D3C3: ;
-    _fa = (uint32_t)(MEM32(esp + 0x4C)) & 0xFFFFFFFFu; _fb = (uint32_t)(0x38) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(esp + 0x4C), 0x38 (32-bit) */
-    if (CMP_BE(_fa, _fb)) goto loc_0020D3EC; /* jbe: below or equal (unsigned <=) */
-
-loc_0020D3CA: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(edi) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, edi (32-bit) */
-    if (CMP_B(_fa, _fb)) goto loc_0020D3EC; /* jb: below (unsigned <) */
-
-loc_0020D3CE: ;
-    edx = (uint32_t)(int32_t)SMEM16(0x43A03C);
-    MEM32(esp + 0x3C) = edx;
-    fp_push((double)SMEM32(esp + 0x3C)); /* fild */
-    fp_top() = RECOMP_FP_PC(fp_top() * MEMD(0x415E70)); /* fmul qword ptr [0x415e70] */
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D3E8u); RECOMP_ABI_CALL(0x0036FDB8u, sub_0036FDB8); /* call 0x0036FDB8 */
-
-loc_0020D3E8: ;
-    MEM32(esp + 0x3C) = eax;
-
-loc_0020D3EC: ;
-    eax = pt_tabs() == 7 && edi == PT_TAB ? PT_SPRITE : MEM32(esp + (pt_tabs() == 7 && edi == 6 ? 5 : edi) * 4 + 0x98); /* Settings: */
-    ecx = MEM32(esp + 0x40);
-    SET_LO16(edx, (uint16_t)pt_tab_x((int)edi, (int16_t)MEM16(ecx))); /* Settings: */
-    _fb = (uint32_t)(MEM16(esp + 0x3C)) & 0xFFFFu; _fbs = (int32_t)(int16_t)(_fb); /* add source, before the write */
-    SET_LO16(edx, LO16(edx) + MEM16(esp + 0x3C));
-    _fa = (uint32_t)(LO16(edx)) & 0xFFFFu; _fas = (int32_t)(int16_t)(_fa); /* add result */
-    xmm0 = XMM_SCALAR(MEMF(esp + 0x48)); /* movss */
-    MEM32(esp + 0x10) = eax;
-    _fa = (uint32_t)(MEM32(0x43B490)) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0x43B490), 1 (32-bit) */
-    MEMF(esp + 0x2C) = xmm0.f[0]; /* movss */
-    xmm0 = XMM_SCALAR(MEMF(esp + 0x44)); /* movss */
-    MEM16(esp + 0x14) = LO16(edx);
-    MEM16(esp + 0x18) = 0x1CD;
-    MEMF(esp + 0x28) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x24) = xmm0.f[0]; /* movss */
-    if (pt_tabs() == 7) { MEMF(esp + 0x24) *= PT_SCALE; MEMF(esp + 0x28) *= PT_SCALE; } /* Settings: */
-    if (CMP_NE(_fa, _fb)) goto loc_0020D4C8; /* jne: not equal / not zero */
-
-loc_0020D43A: ;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fb = (uint32_t)(MEM32(0x8F7DF8)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ebx, MEM32(0x8F7DF8) (32-bit) */
-    if (CMP_AE(_fa, _fb)) goto loc_0020D4C8; /* jae: above or equal (unsigned >=) */
-
-loc_0020D446: ;
-    ecx = MEM32(0x8F7DF4);
-    esi = ebx;
-    esi = (uint32_t)((int32_t)esi * (int32_t)0x70);
-    _fb = (uint32_t)(ecx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esi = esi + ecx;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    ecx = ebx;
-    ebx = MEM32(0x8F7DF0);
-    ecx = ecx << 4;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    PUSH32(esp, 0);
-    PUSH32(esp, 0);
-    _fb = (uint32_t)(ebx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    ecx = ecx + ebx;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = esp + 0x18;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D46Du); RECOMP_ABI_CALL(0x002216B0u, sub_002216B0); /* call 0x002216B0 */
-
-loc_0020D46D: ;
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0020D4C2; /* je: equal / zero */
-
-loc_0020D474: ;
-    esi = MEM32(0xC0CF14);
-    eax = MEM32(0x8F7DFC);
-    edx = MEM32(esi + 4);
-    ecx = esp + 0x50;
-    PUSH32(esp, ecx);
-    eax = eax << 0x11;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    PUSH32(esp, edx);
-    eax = eax | 0x734;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    PUSH32(esp, esi);
-    MEM32(esp + 0x5C) = eax;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D49Au); RECOMP_ABI_CALL(0x00222DB0u, sub_00222DB0); /* call 0x00222DB0 */
-
-loc_0020D49A: ;
-    ecx = 1;
-    edx = 0xC0CF10;
-    ebx = eax;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D4ABu); RECOMP_ABI_CALL(0x00222DE0u, sub_00222DE0); /* call 0x00222DE0 */
-
-loc_0020D4AB: ;
-    MEM32(esi + 4) = ebx;
-    eax = MEM32(ebx + 4);
-    MEM32(eax) = ebx;
-    ebx = MEM32(0x8F7DFC);
-    ebx++;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    MEM32(0x8F7DFC) = ebx;
-    goto loc_0020D4C8;
-
-loc_0020D4C2: ;
-    ebx = MEM32(0x8F7DFC);
-
-loc_0020D4C8: ;
-    eax = MEM32(0x8DB844);
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0020D5C1; /* jne: not equal / not zero */
-
-loc_0020D4D5: ;
-    ecx = MEM32(ebp + 8);
-    _fa = (uint32_t)(MEM32(ecx + 0x10)) & 0xFFFFFFFFu; _fb = (uint32_t)(edi) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(ecx + 0x10), edi (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0020D5C1; /* jne: not equal / not zero */
-
-loc_0020D4E1: ;
-    eax = MEM32(esp + 0x40);
-    SET_LO16(ecx, (uint16_t)pt_tab_x((int)edi, (int16_t)MEM16(eax))); /* Settings: */
-    _fb = (uint32_t)(MEM16(esp + 0x3C)) & 0xFFFFu; _fbs = (int32_t)(int16_t)(_fb); /* add source, before the write */
-    SET_LO16(ecx, LO16(ecx) + MEM16(esp + 0x3C));
-    _fa = (uint32_t)(LO16(ecx)) & 0xFFFFu; _fas = (int32_t)(int16_t)(_fa); /* add result */
-    xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
-    _fa = (uint32_t)(MEM32(0x43B490)) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0x43B490), 1 (32-bit) */
-    edx = pt_tabs() == 7 && edi == PT_TAB ? PT_SPRITE + 1 : MEM32(esp + (pt_tabs() == 7 && edi == 6 ? 5 : edi) * 4 + 0x80); /* Settings: */
-    MEMF(esp + 0x2C) = xmm0.f[0]; /* movss */
-    xmm0 = XMM_SCALAR(MEMF(esp + 0x44)); /* movss */
-    MEM32(esp + 0x10) = edx;
-    MEM16(esp + 0x14) = LO16(ecx);
-    MEM16(esp + 0x18) = 0x1CE;
-    MEMF(esp + 0x28) = xmm0.f[0]; /* movss */
-    MEMF(esp + 0x24) = xmm0.f[0]; /* movss */
-    if (pt_tabs() == 7) { MEMF(esp + 0x24) *= PT_SCALE; MEMF(esp + 0x28) *= PT_SCALE; } /* Settings: */
-    if (CMP_NE(_fa, _fb)) goto loc_0020D5C1; /* jne: not equal / not zero */
-
-loc_0020D531: ;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fb = (uint32_t)(MEM32(0x8F7DF8)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ebx, MEM32(0x8F7DF8) (32-bit) */
-    if (CMP_AE(_fa, _fb)) goto loc_0020D5C1; /* jae: above or equal (unsigned >=) */
-
-loc_0020D53D: ;
-    ecx = MEM32(0x8F7DF4);
-    esi = ebx;
-    esi = (uint32_t)((int32_t)esi * (int32_t)0x70);
-    _fb = (uint32_t)(ecx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esi = esi + ecx;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    ecx = ebx;
-    ebx = MEM32(0x8F7DF0);
-    ecx = ecx << 4;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    PUSH32(esp, 0);
-    PUSH32(esp, 0);
-    _fb = (uint32_t)(ebx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    ecx = ecx + ebx;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = esp + 0x18;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D564u); RECOMP_ABI_CALL(0x002216B0u, sub_002216B0); /* call 0x002216B0 */
-
-loc_0020D564: ;
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0020D5BB; /* je: equal / zero */
-
-loc_0020D56B: ;
-    esi = MEM32(0xC0CF14);
-    edx = MEM32(0x8F7DFC);
-    ecx = MEM32(esi + 4);
-    eax = esp + 0x50;
-    PUSH32(esp, eax);
-    edx = edx << 0x11;
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    PUSH32(esp, ecx);
-    edx = edx | 0x738;
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    PUSH32(esp, esi);
-    MEM32(esp + 0x5C) = edx;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D593u); RECOMP_ABI_CALL(0x00222DB0u, sub_00222DB0); /* call 0x00222DB0 */
-
-loc_0020D593: ;
-    ecx = 1;
-    edx = 0xC0CF10;
-    ebx = eax;
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D5A4u); RECOMP_ABI_CALL(0x00222DE0u, sub_00222DE0); /* call 0x00222DE0 */
-
-loc_0020D5A4: ;
-    MEM32(esi + 4) = ebx;
-    edx = MEM32(ebx + 4);
-    MEM32(edx) = ebx;
-    ebx = MEM32(0x8F7DFC);
-    ebx++;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    MEM32(0x8F7DFC) = ebx;
-    goto loc_0020D5C1;
-
-loc_0020D5BB: ;
-    ebx = MEM32(0x8F7DFC);
-
-loc_0020D5C1: ;
-    ecx = MEM32(esp + 0x4C);
-    esi = MEM32(esp + 0x40);
-    eax = 2;
-    _fb = (uint32_t)(eax) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    ecx = ecx + eax;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    MEM32(esp + 0x4C) = ecx;
-    ecx = MEM32(ebp + 8);
-    _fb = (uint32_t)(eax) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esi = esi + eax;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = ZX16(MEM16(ecx + 0x24));
-    edi++;
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fb = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edi, eax (32-bit) */
-    MEM32(esp + 0x40) = esi;
-    if (CMP_B(_fa, _fb)) goto loc_0020D372; /* jb: below (unsigned <) */
-
-loc_0020D5EA: ;
-    _fa = (uint32_t)(MEM32(ecx + 0x10)) & 0xFFFFFFFFu; _fb = (uint32_t)(2) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(ecx + 0x10), 2 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0020D60D; /* jne: not equal / not zero */
-
-loc_0020D5F0: ;
-    PUSH32(esp, ecx);
-    PUSH32(esp, 0x8DB948);
-    g_ebp = ebp; /* frame stays current across calls */
-    g_seh_ebp = ebp;
-    PUSH32(esp, 0x0020D5FBu); RECOMP_ABI_CALL(0x00214750u, sub_00214750); /* call 0x00214750 */
-
-loc_0020D5FB: ;
-    ecx = MEM32(esp + 0x5C);
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    ecx = ecx | eax;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    eax = ecx;
-    POP32(esp, edi);
-    POP32(esp, esi);
-    POP32(esp, ebx);
-    esp = ebp;
-    POP32(esp, ebp);
-    { uint32_t r_ = eax; kc_tab_keys(); eax = r_; }   /* Settings: Q and E on the keyboard */
-    esp += 4; return; /* ret */
-
-loc_0020D60D: ;
-    eax = MEM32(esp + 0x54);
-    POP32(esp, edi);
-    POP32(esp, esi);
-    POP32(esp, ebx);
-    esp = ebp;
-    POP32(esp, ebp);
-    { uint32_t r_ = eax; kc_tab_keys(); eax = r_; }   /* Settings: Q and E on the keyboard */
-    esp += 4; return; /* ret */
-
-    #undef fp_push
-    #undef fp_pop
-    #undef fp_top
-    #undef fp_st
-    #undef fp_st1
-}
-
-/**
- * sub_0021A960
- * Original: 0x0021A960 - 0x0021A9A9 (73 bytes, 35 insns)
- * CC: cdecl, 0 params, returns int_or_void
- * Frame: fpo_leaf
- */
-void sub_0021A960(void)
-{
-    RECOMP_ENTRY(0x0021A960u);
-    int _flags = 0; /* fallback flag var */
-    uint32_t _fa = 0, _fb = 0;
-    int32_t _fas = 0, _fbs = 0;
-    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
-
-loc_0021A960: ;
-    /* Settings: our sprites. */
-    if ((eax & 0xFFFF) >= PT_SPRITE && (eax & 0xFFFF) < PT_SPRITE + PT_N && s_ready == 1) {
-        eax = s_defs + ((eax & 0xFFFF) - PT_SPRITE) * 0x18;
-        esp += 4; return;
-    }
-    if ((eax & 0xFFFF) == TL_SPRITE && s_tl_def) {     /* the item page: the talisman equipped or not */
-        eax = s_tl_def;
-        esp += 4; return;
-    }
-    if ((eax & 0xFFFF) == DLG_SPRITE && s_dlg_def) {   /* Settings: the Are you sure? box */
-        eax = s_dlg_def;
-        esp += 4; return;
-    }
-    if ((eax & 0xFFFF) == OV_SPRITE && s_ov_def) {     /* Settings: the Controls panel */
-        eax = s_ov_def;
-        esp += 4; return;
-    }
-    if ((eax & 0xFFFF) == GL_SPRITE && s_gl_def) {     /* the chosen row's blue */
-        eax = s_gl_def;
-        esp += 4; return;
-    }
-    if (((eax & 0xFFFF) == GH_SPRITE || (eax & 0xFFFF) == GH_SPRITE + 1) && s_gh_def) {   /* the chosen category's */
-        eax = s_gh_def + ((eax & 0xFFFF) - GH_SPRITE) * 0x18;
-        esp += 4; return;
-    }
-    if (((eax & 0xFFFF) == SM_SPRITE || (eax & 0xFFFF) == SM_SPRITE2) && s_sm_def[0]) {   /* RECOMP SETTINGS' scroll marks */
-        eax = s_sm_def[(eax & 0xFFFF) == SM_SPRITE2];
-        esp += 4; return;
-    }
-    if ((eax & 0xFFFF) >= CP_SPRITE && (eax & 0xFFFF) < CP_SPRITE + 2 && s_cp_def[(eax & 0xFFFF) - CP_SPRITE]) {
-        eax = s_cp_def[(eax & 0xFFFF) - CP_SPRITE];      /* Settings: an extra costume's picture */
-        esp += 4; return;
-    }
-    if ((eax & 0xFFFF) >= TK_SPRITE && (eax & 0xFFFF) < TK_SPRITE + 2 && s_tk_defs) {   /* Settings: Q, E */
-        eax = s_tk_defs + ((eax & 0xFFFF) - TK_SPRITE) * 0x18;
-        esp += 4; return;
-    }
-    PUSH32(esp, esi);
-    esi = eax;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp esi, 0 (32-bit) */
-    if (CMP_GE(_fas, _fbs)) goto loc_0021A96B; /* jge: greater or equal (signed >=) */
-
-loc_0021A967: ;
-    eax = 0; /* xor self */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    POP32(esp, esi);
-    esp += 4; return; /* ret */
-
-loc_0021A96B: ;
-    eax = 0x452A6C;
-    PUSH32(esp, edi);
-
-loc_0021A971: ;
-    ecx = MEM32(eax + -32);
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0021A98A; /* je: equal / zero */
-
-loc_0021A978: ;
-    edx = MEM32(eax);
-    ecx = ZX16(LO16(esi));
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edx, ecx (32-bit) */
-    if (CMP_A(_fa, _fb)) goto loc_0021A98A; /* ja: above (unsigned >) */
-
-loc_0021A981: ;
-    edi = MEM32(eax + 4);
-    _fb = (uint32_t)(edx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    edi = edi + edx;
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edi, ecx (32-bit) */
-    if (CMP_A(_fa, _fb)) goto loc_0021A999; /* ja: above (unsigned >) */
-
-loc_0021A98A: ;
-    _fb = (uint32_t)(0x34) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    eax = eax + 0x34;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x45A7F4) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x45A7F4 (32-bit) */
-    if (CMP_L(_fas, _fbs)) goto loc_0021A971; /* jl: less (signed <) */
-
-loc_0021A994: ;
-    POP32(esp, edi);
-    eax = 0; /* xor self */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    POP32(esp, esi);
-    esp += 4; return; /* ret */
-
-loc_0021A999: ;
-    ecx = MEM32(eax);
-    edx = MEM32(eax + -16);
-    _fb = (uint32_t)(ecx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    esi = esi - ecx;
-    _fa = (uint32_t)(esi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    ecx = esi + esi * 2;
-    POP32(esp, edi);
-    eax = edx + ecx * 8;
-    POP32(esp, esi);
-    esp += 4; return; /* ret */
-
-}
-
-/**
- * sub_001805C0
- * Original: 0x001805C0 - 0x00180DA5 (2021 bytes, 512 insns)
- * CC: cdecl, 0 params, returns int_or_void
- * Frame: fpo_leaf
- */
-void sub_001805C0(void)
-{
-    RECOMP_ENTRY(0x001805C0u);
-    ngb_menu_mark();                                 /* Settings: a menu is up */
-    {
-        void ngb_aspect_menu_running(void);         /* src/pc_menu.c: the menus' 16:9 mode */
-        ngb_aspect_menu_running();
-    }
-    uint32_t ebp = 0;
-    ebp = g_ebp;  /* frameless: caller's frame */
-    int _flags = 0; /* fallback flag var */
-    uint32_t _fa = 0, _fb = 0;
-    int32_t _fas = 0, _fbs = 0;
-    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
-    ebp = g_seh_ebp; /* fpo_leaf: inherit caller's frame */
-
-loc_001805C0: ;
-    PUSH32(esp, ecx);
-    PUSH32(esp, ebx);
-    PUSH32(esp, esi);
-    esi = MEM32(esp + 0x10);
-    SET_LO8(eax, MEM8(esi + 0x13));
-    ebx = 0; /* xor self */
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), LO8(ebx) (8-bit) */
-    MEM32(esp + 8) = ebx;
-    if (CMP_EQ(_fa, _fb)) goto loc_001805F1; /* je: equal / zero */
-
-loc_001805D4: ;
-    SET_LO8(eax, MEM8(esi + 0x11));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), LO8(ebx) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_001805E0; /* je: equal / zero */
-
-loc_001805DB: ;
-    SET_LO8(eax, LO8(eax) - 1);
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fb = (_fa == 0x7Fu); /* dec result/SF/OF; CF unchanged */
-    MEM8(esi + 0x11) = LO8(eax);
-
-loc_001805E0: ;
-    _fa = (uint32_t)(MEM8(esi + 0x11)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(esi + 0x11), LO8(ebx) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_001805F1; /* jne: not equal / not zero */
-
-loc_001805E5: ;
-    eax = MEM32(esi + 0x18);
-    eax = eax & 0xFFFFFFFCu;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    MEM8(esi + 0x13) = LO8(ebx);
-    MEM32(esi + 0x18) = eax;
-
-loc_001805F1: ;
-    _fa = (uint32_t)(MEM32(esi + 0x18)) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(esi + 0x18), ebx (32-bit) */
-    PUSH32(esp, ebp);
-    PUSH32(esp, edi);
-    if (CMP_EQ(_fa, _fb)) goto loc_001806E2; /* je: equal / zero */
-
-loc_001805FC: ;
-    ebp = MEM32(0xDA4218);
-    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(0xFFFFFF00u) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test ebp, 0xFFFFFF00u (32-bit) */
-    if (TEST_Z(_fa, _fb)) goto loc_00180632; /* je: equal / zero */
-
-loc_0018060A: ;
-    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(0x80000000u) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ebp, 0x80000000u (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180CBC; /* jne: not equal / not zero */
-
-loc_00180616: ;
-    SET_LO8(eax, MEM8(esi + 1));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 3 (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180632; /* je: equal / zero */
-
-loc_0018061D: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), LO8(ebx) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180CBC; /* jne: not equal / not zero */
-
-loc_00180625: ;
-    _fa = (uint32_t)(MEM8(0xDA420A)) & 0xFFu; _fb = (uint32_t)(0x10) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(0xDA420A), 0x10 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180CBC; /* jne: not equal / not zero */
-
-loc_00180632: ;
-    eax = MEM32(0xDA3E40);
-    edi = 0; /* xor self */
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0xA) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0xA (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0018066E; /* jne: not equal / not zero */
-
-loc_0018063E: ;
-    _fa = (uint32_t)(MEM32(0xDA4810)) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0xDA4810), ebx (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0018066E; /* je: equal / zero */
-
-loc_00180646: ;
-    ecx = 9;
-    PUSH32(esp, 0x00180650u); RECOMP_ABI_CALL(0x000324C0u, sub_000324C0); /* call 0x000324C0 */
-
-loc_00180650: ;
-    ecx = ZX8(MEM8(0xDB932E));
-    ecx = (uint32_t)((int32_t)ecx * (int32_t)0x78);
-    edx = MEM32(ecx + 0xD219A8);
-    eax = eax | 0x220;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fb = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test edx, eax (32-bit) */
-    if (TEST_Z(_fa, _fb)) goto loc_0018066E; /* je: equal / zero */
-
-loc_00180669: ;
-    edi = 1;
-
-loc_0018066E: ;
-    eax = MEM32(0x42A8CC);
-    PUSH32(esp, 0x00180678u); RECOMP_ABI_CALL(0x0017CDE0u, sub_0017CDE0); /* call 0x0017CDE0 */
-
-loc_00180678: ;
-    _fa = (uint32_t)(MEM32(0xDA41C0)) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0xDA41C0), 1 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180CBC; /* jne: not equal / not zero */
-
-loc_00180685: ;
-    SET_LO8(ecx, MEM8(esi + 1));
-    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), 3 (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0018069A; /* je: equal / zero */
-
-loc_0018068D: ;
-    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), 4 (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_0018069A; /* je: equal / zero */
-
-loc_00180692: ;
-    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), LO8(ebx) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180CBC; /* jne: not equal / not zero */
-
-loc_0018069A: ;
-    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), LO8(ebx) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_001806B2; /* jne: not equal / not zero */
-
-loc_0018069E: ;
-    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(0x7FFFFFFF) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test ebp, 0x7FFFFFFF (32-bit) */
-    if (TEST_Z(_fa, _fb)) goto loc_001806B2; /* je: equal / zero */
-
-loc_001806A6: ;
-    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test ebp, 1 (32-bit) */
-    if (TEST_NZ(_fa, _fb)) goto loc_00180CBC; /* jne: not equal / not zero */
-
-loc_001806B2: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(8) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 8 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_001806BF; /* je: equal / zero */
-
-loc_001806B7: ;
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edi, ebx (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180CBC; /* je: equal / zero */
-
-loc_001806BF: ;
-    MEM8(esi + 0xD) = 1;
-    MEM32(0xDA421C) = 0xFFFFFFFFu;
-    _fa = (uint32_t)(MEM8(esi + 1)) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(esi + 1), 4 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_001806E2; /* jne: not equal / not zero */
-
-loc_001806D3: ;
-    _fa = (uint32_t)(MEM8(0xDA420A)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(0xDA420A), LO8(ebx) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_001806E2; /* je: equal / zero */
-
-loc_001806DB: ;
-    MEM8(0xDA420A) = 0x80;
-
-loc_001806E2: ;
-    _fa = (uint32_t)(MEM32(0xDA41C0)) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0xDA41C0), ebx (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0018097B; /* jne: not equal / not zero */
-
-loc_001806EE: ;
-    SET_LO8(edx, MEM8(esi + 2));
-    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(MEM8(esi + 1)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), MEM8(esi + 1) (8-bit) */
-    xmm0 = XMM_ZERO(); /* xorps self = zero */
-    if (CMP_EQ(_fa, _fb)) goto loc_0018078B; /* je: equal / zero */
-
-loc_001806FD: ;
-    MEM8(0xDA4201) = LO8(ebx);
-    MEM8(0xDA4202) = LO8(ebx);
-    MEM8(0xDA4203) = LO8(ebx);
-    MEM8(0xDA4204) = LO8(ebx);
-    MEM16(0xDA4206) = LO16(ebx);
-    MEM16(0xDA4208) = LO16(ebx);
-    MEM8(0xDA420A) = LO8(ebx);
-    MEM8(0xDA420B) = LO8(ebx);
-    MEM8(0xDA4214) = LO8(ebx);
-    MEMF(0xDA4220) = xmm0.f[0]; /* movss */
-    MEMF(0xDA4224) = xmm0.f[0]; /* movss */
-    SET_LO8(eax, MEM8(esi + 1));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), LO8(ebx) (8-bit) */
-    MEM8(0xDA2A61) = LO8(ebx);
-    if (CMP_NE(_fa, _fb)) goto loc_00180761; /* jne: not equal / not zero */
-
-loc_00180752: ;
-    SET_LO8(ebx, MEM8(0xBBBA40));
-    PUSH32(esp, 0x0018075Du); RECOMP_ABI_CALL(0x00184360u, sub_00184360); /* call 0x00184360 */
-
-loc_0018075D: ;
-    ebx = 0; /* xor self */
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    goto loc_0018078B;
-
-loc_00180761: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(1) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 1 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0018076C; /* jne: not equal / not zero */
-
-loc_00180765: ;
-    PUSH32(esp, 0x0018076Au); RECOMP_ABI_CALL(0x00184400u, sub_00184400); /* call 0x00184400 */
-
-loc_0018076A: ;
-    goto loc_0018078B;
-
-loc_0018076C: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(2) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 2 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180777; /* jne: not equal / not zero */
-
-loc_00180770: ;
-    PUSH32(esp, 0x00180775u); RECOMP_ABI_CALL(0x001844C0u, sub_001844C0); /* call 0x001844C0 */
-
-loc_00180775: ;
-    goto loc_0018078B;
-
-loc_00180777: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 3 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0018078B; /* jne: not equal / not zero */
-
-loc_0018077B: ;
-    eax = 0; /* xor self */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    SET_LO8(eax, MEM8(0xDA3E44));
-    PUSH32(esp, eax);
-    PUSH32(esp, 0x00180788u); RECOMP_ABI_CALL(0x00184550u, sub_00184550); /* call 0x00184550 */
-
-loc_00180788: ;
-    _fb = (uint32_t)(4) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 4;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-
-loc_0018078B: ;
-    _fa = (uint32_t)(MEM8(esi + 0xD)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(esi + 0xD), LO8(ebx) (8-bit) */
-    edi = MEM32(esi + 0x28);
-    if (CMP_EQ(_fa, _fb)) goto loc_001807A2; /* je: equal / zero */
-
-loc_00180793: ;
-    MEM8(esi + 0xD) = LO8(ebx);
-    ecx = ZX8(MEM8(edi + 8));
-    MEM32(esi + 0x1C) = ecx;
-    goto loc_0018094B;
-
-loc_001807A2: ;
-    SET_LO8(eax, MEM8(esi + 0xC));
-    ebp = 0; /* xor self */
-    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0xFF) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0xFF (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180816; /* jne: not equal / not zero */
-
-loc_001807AB: ;
-    _fa = (uint32_t)(MEM8(esi + 1)) & 0xFFu; _fb = EXIT_TAB & 0xFFu; /* Settings: Exit's row */
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(esi + 1), Exit's */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180816; /* je: equal / zero */
-
-loc_001807B1: ;
-    eax = MEM32(0x42A5E0);
-    PUSH32(esp, 0x001807BBu); RECOMP_ABI_CALL(0x0017CDE0u, sub_0017CDE0); /* call 0x0017CDE0 */
-
-loc_001807BB: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(7) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 7 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180816; /* jne: not equal / not zero */
-
-loc_001807C0: ;
-    edx = MEM32(esi + 0x2C);
-    SET_LO8(eax, MEM8(edx + 1));
-    MEM8(esi + 0xC) = LO8(eax);
-    MEM8(0xDA4201) = LO8(ebx);
-    MEM8(0xDA4202) = LO8(ebx);
-    MEM8(0xDA4203) = LO8(ebx);
-    MEM8(0xDA4204) = LO8(ebx);
-    MEM16(0xDA4206) = LO16(ebx);
-    MEM16(0xDA4208) = LO16(ebx);
-    MEM8(0xDA420A) = LO8(ebx);
-    MEM8(0xDA420B) = LO8(ebx);
-    MEM8(0xDA4214) = LO8(ebx);
-    MEMF(0xDA4220) = xmm0.f[0]; /* movss */
-    MEMF(0xDA4224) = xmm0.f[0]; /* movss */
-    ebp = 1;
-
-loc_00180816: ;
-    SET_LO8(eax, MEM8(esi + 0xC));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(0xFF) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 0xFF (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180CBC; /* je: equal / zero */
-
-loc_00180821: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(1) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 1 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0018093C; /* jne: not equal / not zero */
-
-loc_00180829: ;
-    eax = MEM32(esi + 0x2C);
-    SET_LO8(eax, MEM8(eax + 3));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 3 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0018083C; /* jne: not equal / not zero */
-
-loc_00180833: ;
-    _fa = (uint32_t)(MEM16(0xDA2C60)) & 0xFFFFu; _fb = (uint32_t)(LO16(ebx)) & 0xFFFFu;
-    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(0xDA2C60), LO16(ebx) (16-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180856; /* je: equal / zero */
-
-loc_0018083C: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 4 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180849; /* jne: not equal / not zero */
-
-loc_00180840: ;
-    _fa = (uint32_t)(MEM16(0xDA3D86)) & 0xFFFFu; _fb = (uint32_t)(LO16(ebx)) & 0xFFFFu;
-    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(0xDA3D86), LO16(ebx) (16-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180856; /* je: equal / zero */
-
-loc_00180849: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(6) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 6 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180861; /* jne: not equal / not zero */
-
-loc_0018084D: ;
-    _fa = (uint32_t)(MEM16(0xDA2B02)) & 0xFFFFu; _fb = (uint32_t)(LO16(ebx)) & 0xFFFFu;
-    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(0xDA2B02), LO16(ebx) (16-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180861; /* jne: not equal / not zero */
-
-loc_00180856: ;
-    MEM32(0xDA41C0) = ebx;
-    goto loc_00180CBC;
-
-loc_00180861: ;
-    SET_LO8(ecx, MEM8(esi + 2));
-    _fa = (uint32_t)(LO8(ecx)) & 0xFFu; _fb = (uint32_t)(MEM8(esi + 1)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(ecx), MEM8(esi + 1) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180878; /* jne: not equal / not zero */
-
-loc_00180869: ;
-    PUSH32(esp, 0x40);
-    PUSH32(esp, 6);
-    PUSH32(esp, 0x00180872u); RECOMP_ABI_CALL(0x001E3400u, sub_001E3400); /* call 0x001E3400 */
-
-loc_00180872: ;
-    xmm0 = XMM_ZERO(); /* xorps self = zero */
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-
-loc_00180878: ;
-    SET_LO8(edx, MEM8(esi + 0xC));
-    eax = MEM32(esi + 0x2C);
-    MEM8(esi) = LO8(edx);
-    ecx = MEM32(0xDA41C0);
-    ecx++;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ebp, ebx (32-bit) */
-    MEM32(0xDA41C0) = ecx;
-    SET_LO8(eax, MEM8(eax + 3));
-    MEM8(0xDA4200) = LO8(eax);
-    MEM8(0xDA4201) = LO8(ebx);
-    MEM8(0xDA4202) = LO8(ebx);
-    MEM8(0xDA4203) = LO8(ebx);
-    MEM8(0xDA4204) = LO8(ebx);
-    MEM16(0xDA4206) = LO16(ebx);
-    MEM16(0xDA4208) = LO16(ebx);
-    MEM8(0xDA420A) = LO8(ebx);
-    MEM8(0xDA420B) = LO8(ebx);
-    MEM8(0xDA4214) = LO8(ebx);
-    MEM8(0xDA4211) = 1;
-    MEM32(0xDA4218) = 2;
-    MEM8(0xDA4213) = 1;
-    MEM8(0xDA420D) = LO8(ebx);
-    MEMF(0xDA4220) = xmm0.f[0]; /* movss */
-    MEMF(0xDA4224) = xmm0.f[0]; /* movss */
-    if (CMP_NE(_fa, _fb)) goto loc_00180CBC; /* jne: not equal / not zero */
-
-loc_00180903: ;
-    SET_LO8(eax, MEM8(esi + 1));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), LO8(ebx) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0018091C; /* jne: not equal / not zero */
-
-loc_0018090A: ;
-    SET_LO8(ebx, MEM8(0xBBBA40));
-    PUSH32(esp, 0x00180915u); RECOMP_ABI_CALL(0x00184360u, sub_00184360); /* call 0x00184360 */
-
-loc_00180915: ;
-    ebx = 0; /* xor self */
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    goto loc_00180CBC;
-
-loc_0018091C: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(1) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 1 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0018092A; /* jne: not equal / not zero */
-
-loc_00180920: ;
-    PUSH32(esp, 0x00180925u); RECOMP_ABI_CALL(0x00184400u, sub_00184400); /* call 0x00184400 */
-
-loc_00180925: ;
-    goto loc_00180CBC;
-
-loc_0018092A: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(2) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 2 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180C7A; /* jne: not equal / not zero */
-
-loc_00180932: ;
-    PUSH32(esp, 0x00180937u); RECOMP_ABI_CALL(0x001844C0u, sub_001844C0); /* call 0x001844C0 */
-
-loc_00180937: ;
-    goto loc_00180CBC;
-
-loc_0018093C: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(7) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 7 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180CBC; /* jne: not equal / not zero */
-
-loc_00180944: ;
-    edx = ZX8(MEM8(edi + 8));
-    MEM32(esi + 0x1C) = edx;
-
-loc_0018094B: ;
-    edx = MEM32(0xDA41E8);
-    ecx = MEM32(0xDA4218);
-    eax = 0x7FFFFFFF;
-    edx = edx & eax;
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    ecx = ecx & eax;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    MEM32(0xDA41C8) = 3;
-    MEM32(0xDA41E8) = edx;
-    MEM32(0xDA4218) = ecx;
-    goto loc_00180CBC;
-
-loc_0018097B: ;
-    eax = MEM32(0xDA421C);
-    ecx = MEM32(0xDA3E40);
-    ebp = 0; /* xor self */
-    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0xFF) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0xFF (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_001809B4; /* je: equal / zero */
-
-loc_0018098F: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(4) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 4 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180999; /* je: equal / zero */
-
-loc_00180994: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(9) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 9 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_001809C2; /* jne: not equal / not zero */
-
-loc_00180999: ;
-    eax = ZX8(MEM8(0xDB932E));
-    eax = (uint32_t)((int32_t)eax * (int32_t)0x78);
-    _fa = (uint32_t)(MEM32(eax + 0xD219A8)) & 0xFFFFFFFFu; _fb = (uint32_t)(0xFF30) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test MEM32(eax + 0xD219A8), 0xFF30 (32-bit) */
-    if (TEST_Z(_fa, _fb)) goto loc_001809C2; /* je: equal / zero */
-
-loc_001809AF: ;
-    ebp = 1;
-
-loc_001809B4: ;
-    MEM8(esi + 0xD) = 1;
-    MEM32(0xDA421C) = 0xFFFFFFFFu;
-
-loc_001809C2: ;
-    _fa = (uint32_t)(MEM8(esi + 0xD)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(esi + 0xD), LO8(ebx) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180A8B; /* je: equal / zero */
-
-loc_001809CB: ;
-    edi = 0; /* xor self */
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0xA) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0xA (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_001809FD; /* jne: not equal / not zero */
-
-loc_001809D2: ;
-    _fa = (uint32_t)(MEM32(0xDA4810)) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0xDA4810), ebx (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180A25; /* je: equal / zero */
-
-loc_001809DA: ;
-    ecx = 9;
-    PUSH32(esp, 0x001809E4u); RECOMP_ABI_CALL(0x000324C0u, sub_000324C0); /* call 0x000324C0 */
-
-loc_001809E4: ;
-    ecx = ZX8(MEM8(0xDB932E));
-    ecx = (uint32_t)((int32_t)ecx * (int32_t)0x78);
-    edx = MEM32(ecx + 0xD219A8);
-    eax = eax | 0x220;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fb = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test edx, eax (32-bit) */
-    goto loc_00180A1E;
-
-loc_001809FD: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(9) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 9 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180A25; /* jne: not equal / not zero */
-
-loc_00180A02: ;
-    _fa = (uint32_t)(MEM32(0xDA4810)) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0xDA4810), ebx (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180A25; /* je: equal / zero */
-
-loc_00180A0A: ;
-    edx = ZX8(MEM8(0xDB932E));
-    edx = (uint32_t)((int32_t)edx * (int32_t)0x78);
-    _fa = (uint32_t)(MEM32(edx + 0xD219A8)) & 0xFFFFFFFFu; _fb = (uint32_t)(0xF20) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test MEM32(edx + 0xD219A8), 0xF20 (32-bit) */
-
-loc_00180A1E: ;
-    if (TEST_Z(_fa, _fb)) goto loc_00180A25; /* je: equal / zero */
-
-loc_00180A20: ;
-    edi = 1;
-
-loc_00180A25: ;
-    eax = MEM32(0x42A8CC);
-    PUSH32(esp, 0x00180A2Fu); RECOMP_ABI_CALL(0x0017CDE0u, sub_0017CDE0); /* call 0x0017CDE0 */
-
-loc_00180A2F: ;
-    _fa = (uint32_t)(MEM8(0xDA420A)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(0xDA420A), LO8(ebx) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180A48; /* je: equal / zero */
-
-loc_00180A37: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(8) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 8 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180A48; /* je: equal / zero */
-
-loc_00180A3C: ;
-    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ebp, ebx (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180A48; /* jne: not equal / not zero */
-
-loc_00180A40: ;
-    _fa = (uint32_t)(edi) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edi, ebx (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180CBC; /* je: equal / zero */
-
-loc_00180A48: ;
-    eax = MEM32(esi + 0x28);
-    MEM8(esi + 0xD) = LO8(ebx);
-    ecx = ZX8(MEM8(eax + 8));
-    MEM32(esi + 0x1C) = ecx;
-    edx = MEM32(0xDA41E8);
-    ecx = MEM32(0xDA4218);
-    eax = 0x7FFFFFFF;
-    edx = edx & eax;
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    ecx = ecx & eax;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    MEM32(0xDA41C8) = 3;
-    MEM32(0xDA41E8) = edx;
-    MEM32(0xDA4218) = ecx;
-    MEM32(0xDA41C0) = ebx;
-    goto loc_00180CBC;
-
-loc_00180A8B: ;
-    SET_LO8(eax, MEM8(esi + 1));
-    _fa = (uint32_t)(MEM8(esi + 2)) & 0xFFu; _fb = (uint32_t)(LO8(eax)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(esi + 2), LO8(eax) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180B8B; /* jne: not equal / not zero */
-
-loc_00180A97: ;
-    _fa = (uint32_t)(MEM8(0xDA420A)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(0xDA420A), LO8(ebx) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180B8B; /* jne: not equal / not zero */
-
-loc_00180AA3: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), LO8(ebx) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180AC7; /* je: equal / zero */
-
-loc_00180AA7: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 3 (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180AB2; /* je: equal / zero */
-
-loc_00180AAB: ;
-    ebp = 3;
-    goto loc_00180AE4;
-
-loc_00180AB2: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), LO8(ebx) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180AC7; /* je: equal / zero */
-
-loc_00180AB6: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 3 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180B8B; /* jne: not equal / not zero */
-
-loc_00180ABE: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(4) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 4 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180B8B; /* je: equal / zero */
-
-loc_00180AC7: ;
-    SET_LO8(eax, MEM8(0xDA4201));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(2) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 2 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180AD7; /* jne: not equal / not zero */
-
-loc_00180AD0: ;
-    ebp = 1;
-    goto loc_00180AE4;
-
-loc_00180AD7: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), LO8(ebx) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180B8B; /* jne: not equal / not zero */
-
-loc_00180ADF: ;
-    ebp = 2;
-
-loc_00180AE4: ;
-    eax = MEM32(0x42A898);
-    edi = MEM32(esi + 0x28);
-    PUSH32(esp, 0x00180AF1u); RECOMP_ABI_CALL(0x0017CDE0u, sub_0017CDE0); /* call 0x0017CDE0 */
-
-loc_00180AF1: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 1 (32-bit) */
-    edx = MEM32(esi + 0x2C);
-    MEM32(esp + 0x18) = edx;
-    if (CMP_NE(_fa, _fb)) goto loc_00180B1E; /* jne: not equal / not zero */
-
-loc_00180AFD: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(ebp) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test eax, ebp (32-bit) */
-    if (TEST_Z(_fa, _fb)) goto loc_00180B8B; /* je: equal / zero */
-
-loc_00180B05: ;
-    eax = ZX8(MEM8(esi + 1));
-    ecx = ZX8(MEM8(edi + 2));
-    eax++;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x80000000u); /* inc result/SF/OF; CF unchanged */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, ecx (32-bit) */
-    if (CMP_LE(_fas, _fbs)) goto loc_00180B3E; /* jle: less or equal (signed <=) */
-
-loc_00180B12: ;
-    edx = ZX8(MEM8(edi + 1));
-    _fb = (uint32_t)(ecx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    edx = edx - ecx;
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    eax = edx + eax + -1;
-    goto loc_00180B3E;
-
-loc_00180B1E: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(2) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 2 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180B8B; /* jne: not equal / not zero */
-
-loc_00180B23: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(ebp) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* test eax, ebp (32-bit) */
-    if (TEST_Z(_fa, _fb)) goto loc_00180B8B; /* je: equal / zero */
-
-loc_00180B27: ;
-    eax = ZX8(MEM8(esi + 1));
-    ecx = ZX8(MEM8(edi + 1));
-    eax--;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, ecx (32-bit) */
-    if (CMP_GE(_fas, _fbs)) goto loc_00180B3E; /* jge: greater or equal (signed >=) */
-
-loc_00180B34: ;
-    edx = ZX8(MEM8(edi + 2));
-    _fb = (uint32_t)(ecx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    edx = edx - ecx;
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    eax = edx + eax + 1;
-
-loc_00180B3E: ;
-    _fa = (uint32_t)(MEM8(esi + 2)) & 0xFFu; _fb = (uint32_t)(LO8(eax)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(esi + 2), LO8(eax) (8-bit) */
-    MEM8(esi + 1) = LO8(eax);
-    if (CMP_EQ(_fa, _fb)) goto loc_00180B8B; /* je: equal / zero */
-
-loc_00180B46: ;
-    PUSH32(esp, 0x40);
-    PUSH32(esp, 1);
-    PUSH32(esp, 0x00180B4Fu); RECOMP_ABI_CALL(0x001E3400u, sub_001E3400); /* call 0x001E3400 */
-
-loc_00180B4F: ;
-    eax = MEM32(0xDA3E40);
-    eax = MEM32(eax * 4 + 0x42A280);
-    SET_LO8(edx, MEM8(esi));
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    MEM32(esp + 0x10) = 1;
-    PUSH32(esp, 0x00180B6Du); RECOMP_ABI_CALL(0x0017D8D0u, sub_0017D8D0); /* call 0x0017D8D0 */
-
-loc_00180B6D: ;
-    eax = MEM32(eax + 0xC);
-    SET_LO8(edx, MEM8(esi + 1));
-    PUSH32(esp, 0x00180B78u); RECOMP_ABI_CALL(0x0017D8F0u, sub_0017D8F0); /* call 0x0017D8F0 */
-
-loc_00180B78: ;
-    MEM32(esi + 0x2C) = eax;
-    SET_LO8(eax, LO8(edx));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = EXIT_TAB & 0xFFu; /* Settings: Exit's row */
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), Exit's */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180B8B; /* je: equal / zero */
-
-loc_00180B81: ;
-    ecx = MEM32(esp + 0x18);
-    SET_LO8(edx, MEM8(ecx + 1));
-    MEM8(esi + 0xC) = LO8(edx);
-
-loc_00180B8B: ;
-    SET_LO8(eax, MEM8(esi + 2));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(MEM8(esi + 1)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), MEM8(esi + 1) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180CBC; /* je: equal / zero */
-
-loc_00180B97: ;
-    _fa = (uint32_t)(MEM8(esi + 0xC)) & 0xFFu; _fb = (uint32_t)(0xFF) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(esi + 0xC), 0xFF (8-bit) */
-    MEM8(0xDA2A61) = LO8(ebx);
-    if (CMP_EQ(_fa, _fb)) goto loc_00180C91; /* je: equal / zero */
-
-loc_00180BA7: ;
-    eax = MEM32(esi + 0x2C);
-    SET_LO8(eax, MEM8(eax + 3));
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 3 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180BBA; /* jne: not equal / not zero */
-
-loc_00180BB1: ;
-    _fa = (uint32_t)(MEM16(0xDA2C60)) & 0xFFFFu; _fb = (uint32_t)(LO16(ebx)) & 0xFFFFu;
-    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(0xDA2C60), LO16(ebx) (16-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180BDA; /* je: equal / zero */
-
-loc_00180BBA: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 4 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180BC7; /* jne: not equal / not zero */
-
-loc_00180BBE: ;
-    _fa = (uint32_t)(MEM16(0xDA3D86)) & 0xFFFFu; _fb = (uint32_t)(LO16(ebx)) & 0xFFFFu;
-    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(0xDA3D86), LO16(ebx) (16-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180BDA; /* je: equal / zero */
-
-loc_00180BC7: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(6) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 6 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180BD4; /* jne: not equal / not zero */
-
-loc_00180BCB: ;
-    _fa = (uint32_t)(MEM16(0xDA2B02)) & 0xFFFFu; _fb = (uint32_t)(LO16(ebx)) & 0xFFFFu;
-    _fas = (int32_t)(int16_t)(_fa); _fbs = (int32_t)(int16_t)(_fb); /* cmp MEM16(0xDA2B02), LO16(ebx) (16-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180BDA; /* je: equal / zero */
-
-loc_00180BD4: ;
-    _fa = (uint32_t)(MEM32(esp + 0x10)) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(esp + 0x10), ebx (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180BFB; /* je: equal / zero */
-
-loc_00180BDA: ;
-    MEM32(0xDA41C0) = MEM32(0xDA41C0) - 1;
-    _fa = (uint32_t)(MEM32(0xDA41C0)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    MEM8(esi) = LO8(ebx);
-    MEM8(esi + 3) = LO8(ebx);
-    MEM8(esi + 4) = LO8(ebx);
-    MEM16(esi + 6) = LO16(ebx);
-    MEM16(esi + 8) = LO16(ebx);
-    MEM8(esi + 0x14) = LO8(ebx);
-    MEM8(esi + 0x11) = LO8(ebx);
-    MEM32(esi + 0x18) = ebx;
-    goto loc_00180C0C;
-
-loc_00180BFB: ;
-    _fa = (uint32_t)(MEM8(0xDA4200)) & 0xFFu; _fb = (uint32_t)(LO8(eax)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(0xDA4200), LO8(eax) (8-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180903; /* je: equal / zero */
-
-loc_00180C07: ;
-    MEM8(0xDA4200) = LO8(eax);
-
-loc_00180C0C: ;
-    xmm0 = XMM_ZERO(); /* xorps self = zero */
-    MEM8(0xDA4201) = LO8(ebx);
-    MEM8(0xDA4202) = LO8(ebx);
-    MEM8(0xDA4203) = LO8(ebx);
-    MEM8(0xDA4204) = LO8(ebx);
-    MEM16(0xDA4206) = LO16(ebx);
-    MEM16(0xDA4208) = LO16(ebx);
-    MEM8(0xDA4214) = LO8(ebx);
-    MEM8(0xDA4211) = 1;
-    MEM32(0xDA4218) = 2;
-    MEM8(0xDA4213) = 1;
-    MEM8(0xDA420D) = LO8(ebx);
-    MEM8(0xDA420A) = LO8(ebx);
-    MEM8(0xDA420B) = LO8(ebx);
-    MEMF(0xDA4220) = xmm0.f[0]; /* movss */
-    MEMF(0xDA4224) = xmm0.f[0]; /* movss */
-    goto loc_00180903;
-
-loc_00180C7A: ;
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(eax), 3 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180CBC; /* jne: not equal / not zero */
-
-loc_00180C7E: ;
-    ecx = 0; /* xor self */
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    SET_LO8(ecx, MEM8(0xDA3E44));
-    PUSH32(esp, ecx);
-    PUSH32(esp, 0x00180C8Cu); RECOMP_ABI_CALL(0x00184550u, sub_00184550); /* call 0x00184550 */
-
-loc_00180C8C: ;
-    _fb = (uint32_t)(4) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 4;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    goto loc_00180CBC;
-
-loc_00180C91: ;
-    MEM32(0xDA41C0) = MEM32(0xDA41C0) - 1;
-    _fa = (uint32_t)(MEM32(0xDA41C0)) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    MEM8(esi) = LO8(ebx);
-    MEM8(esi + 3) = LO8(ebx);
-    MEM8(esi + 4) = LO8(ebx);
-    MEM16(esi + 6) = LO16(ebx);
-    MEM16(esi + 8) = LO16(ebx);
-    MEM8(esi + 0x14) = LO8(ebx);
-    MEM8(esi + 0x11) = LO8(ebx);
-    MEM32(esi + 0x18) = ebx;
-    SET_LO8(edx, MEM8(0xDA4201));
-    MEM8(0xDA4202) = LO8(edx);
-
-loc_00180CBC: ;
-    edi = MEM32(0xDA41C0);
-    edx = esi;
-    PUSH32(esp, 0x00180CC9u); RECOMP_ABI_CALL(0x00182240u, sub_00182240); /* call 0x00182240 */
-
-loc_00180CC9: ;
-    SET_LO8(eax, MEM8(0xDA41D1));
-    MEM8(esp + 0x18) = LO8(eax);
-    eax = ZX8(LO8(eax));
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(5) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 5 (32-bit) */
-    POP32(esp, edi);
-    POP32(esp, ebp);
-    if (eax == PT_TAB && pt_tabs() == 7) { pt_draw(); goto loc_00180D2E; } /* Settings: then as Exit */
-    if (eax == 6 && pt_tabs() == 7) { pt_exit_draw(); goto loc_00180D2E; } /* Settings: Exit's page, ours */
-    if (CMP_A(_fa, _fb)) goto loc_00180D3B; /* ja: above (unsigned >) */
-
-loc_00180CDC: ;
-    { uint32_t _jt = MEM32(eax * 4 + 0x180DA8); /* switch: 6 entries, 6 targets */
-    if (_jt == 0x00180CE3u) goto loc_00180CE3;
-    if (_jt == 0x00180CF2u) goto loc_00180CF2;
-    if (_jt == 0x00180D01u) goto loc_00180D01;
-    if (_jt == 0x00180D10u) goto loc_00180D10;
-    if (_jt == 0x00180D1Fu) goto loc_00180D1F;
-    if (_jt == 0x00180D2Eu) goto loc_00180D2E;
-    g_seh_ebp = ebp; RECOMP_ITAIL(_jt); return; }
-
-loc_00180CE3: ;
-    PUSH32(esp, 0xDA4200);
-    PUSH32(esp, 0x00180CEDu); RECOMP_ABI_CALL(0x00180DC0u, sub_00180DC0); /* call 0x00180DC0 */
-
-loc_00180CED: ;
-    _fb = (uint32_t)(4) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 4;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    goto loc_00180D3B;
-
-loc_00180CF2: ;
-    PUSH32(esp, 0xDA4200);
-    PUSH32(esp, 0x00180CFCu); RECOMP_ABI_CALL(0x001818E0u, sub_001818E0); /* call 0x001818E0 */
-
-loc_00180CFC: ;
-    _fb = (uint32_t)(4) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 4;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    goto loc_00180D3B;
-
-loc_00180D01: ;
-    PUSH32(esp, 0xDA4200);
-    PUSH32(esp, 0x00180D0Bu); RECOMP_ABI_CALL(0x00181380u, sub_00181380); /* call 0x00181380 */
-
-loc_00180D0B: ;
-    _fb = (uint32_t)(4) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 4;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    goto loc_00180D3B;
-
-loc_00180D10: ;
-    PUSH32(esp, 0xDA4200);
-    PUSH32(esp, 0x00180D1Au); RECOMP_ABI_CALL(0x00181C00u, sub_00181C00); /* call 0x00181C00 */
-
-loc_00180D1A: ;
-    _fb = (uint32_t)(4) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 4;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    goto loc_00180D3B;
-
-loc_00180D1F: ;
-    PUSH32(esp, 0xDA4200);
-    PUSH32(esp, 0x00180D29u); RECOMP_ABI_CALL(0x00181F40u, sub_00181F40); /* call 0x00181F40 */
-
-loc_00180D29: ;
-    _fb = (uint32_t)(4) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 4;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    goto loc_00180D3B;
-
-loc_00180D2E: ;
-    SET_LO8(eax, 0); /* xor self */
-    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fas = (int32_t)(int8_t)(_fa); /* xor result */
-    MEM8(0xDA4213) = LO8(ebx);
-    PUSH32(esp, 0x00180D3Bu); RECOMP_ABI_CALL(0x001828B0u, sub_001828B0); /* call 0x001828B0 */
-
-loc_00180D3B: ;
-    _fa = (uint32_t)(MEM8(esp + 0x10)) & 0xFFu; _fb = (uint32_t)(3) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp MEM8(esp + 0x10), 3 (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180D4B; /* jne: not equal / not zero */
-
-loc_00180D42: ;
-    _fa = (uint32_t)(MEM32(0xDA41C8)) & 0xFFFFFFFFu; _fb = (uint32_t)(3) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(0xDA41C8), 3 (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180D91; /* jne: not equal / not zero */
-
-loc_00180D4B: ;
-    ecx = ZX8(MEM8(0x589764));
-    SET_LO8(edx, MEM8(0xDB9413));
-    eax = 0; /* xor self */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0x31) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0x31 (32-bit) */
-    if (CMP_G(_fas, _fbs)) ecx = ebx; /* cmovg */
-    _fa = (uint32_t)(LO8(edx)) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
-    _fas = (int32_t)(int8_t)(_fa); _fbs = (int32_t)(int8_t)(_fb); /* cmp LO8(edx), LO8(ebx) (8-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180D69; /* jne: not equal / not zero */
-
-loc_00180D64: ;
-    eax = 1;
-
-loc_00180D69: ;
-    eax = (uint32_t)((int32_t)eax * (int32_t)0x32);
-    _fb = (uint32_t)(ecx) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    eax = eax + ecx;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    eax = MEM32(eax * 4 + 0x428F98);
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x80000000u) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x80000000u (32-bit) */
-    if (CMP_B(_fa, _fb)) goto loc_00180D81; /* jb: below (unsigned <) */
-
-loc_00180D7C: ;
-    _fb = (uint32_t)(0x80000000u) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    eax = eax - 0x80000000u;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-
-loc_00180D81: ;
-    ecx = eax;
-    PUSH32(esp, 0x00180D88u); RECOMP_ABI_CALL(0x0031F6E0u, sub_0031F6E0); /* call 0x0031F6E0 */
-
-loc_00180D88: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00180D91; /* je: equal / zero */
-
-loc_00180D8C: ;
-    PUSH32(esp, 0x00180D91u); RECOMP_ABI_CALL(0x00184820u, sub_00184820); /* call 0x00184820 */
-
-loc_00180D91: ;
-    _fa = (uint32_t)(MEM32(esi + 0x18)) & 0xFFFFFFFFu; _fb = (uint32_t)(ebx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp MEM32(esi + 0x18), ebx (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180D9E; /* jne: not equal / not zero */
-
-loc_00180D96: ;
-    eax = MEM32(esi + 0x1C);
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0xFFFFFFFFu) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0xFFFFFFFFu (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00180DA1; /* jne: not equal / not zero */
-
-loc_00180D9E: ;
-    eax = eax | 0xFFFFFFFFu;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-
-loc_00180DA1: ;
-    POP32(esp, esi);
-    POP32(esp, ebx);
-    POP32(esp, ecx);
-    esp += 4; return; /* ret */
-
-}
-
-/**
- * sub_002216B0
- * Original: 0x002216B0 - 0x00221C6A (1466 bytes, 381 insns)
- * CC: cdecl, 0 params, returns int_or_void
- * Frame: fpo_leaf
- */
-static void sprite_submit(void);
-
-static int sprite_log(void)
-{
-    static int on = -1;
-    if (on < 0)
-        on = getenv("NGB_SPRITE_LOG") != NULL;
-    return on;
-}
-
-/* Every sprite the game queues passes here: the letters of its menus are
- * noted for the mouse (src/menu_mouse.c), with where they were put. */
-void ngb_menu_glyph(float x0, float y0, float x1, float y1, float bright, uint32_t z);
-extern uint32_t ngb_font_tex[];
-extern int ngb_font_tex_n;
-
-/* The sprite's texture coordinates drawn in from its edges. The game's
- * sprites map texels to the console's pixels one to one, so a pixel never
- * samples past a sprite's edge; drawn larger, the pixels along the edge
- * sample there, and bilinear filtering blends in what lies beyond -- the
- * next picture in the texture, or (wrapping) the far edge: thin lines along
- * the seams of a menu's pieces and around its plates. Taking each edge in
- * by half a texel less half a pixel keeps every sample within the sprite,
- * and leaves the console's 1x as it was. A quad is four vertices of seven
- * dwords: x y z rhw colour u v. NGB_NO_EDGE_INSET=1 leaves them.
- * An axis-aligned quad is left to the renderer's QuadSnap (src/d3d/vk/backend.cpp), which clamps the
- * coordinates to what the console's pixel centres sample without moving them: taken in here as well,
- * the picture was stretched by a texel, its outer pixels cut off -- the left side of round letters
- * flat, the HUD's frames cropped (#312). Only with NGB_D3D_NO_QUADSNAP=1, or a turned quad, are they
- * taken in here. */
-
-/* (Hurricane: the box test on its own, zh_glyph_bottom asks it too) */
-static int quad_boxed(uint32_t verts)
-{
-    float x0 = MEMF(verts), x1 = x0, y0 = MEMF(verts + 4), y1 = y0;
-    for (int v = 1; v < 4; v++) {
-        float x = MEMF(verts + v * 28), y = MEMF(verts + v * 28 + 4);
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
-    }
-    if (x1 - x0 < 1.0f || y1 - y0 < 1.0f)
-        return 0;
-    for (int v = 0; v < 4; v++) {   /* every corner on the box, within a hundredth of a pixel, as QuadSnap */
-        float x = MEMF(verts + v * 28), y = MEMF(verts + v * 28 + 4);
-        if (!((fabsf(x - x0) <= 0.01f || fabsf(x - x1) <= 0.01f) && (fabsf(y - y0) <= 0.01f || fabsf(y - y1) <= 0.01f)))
-            return 0;
-    }
-    return 1;
-}
-
-static int quad_snapped(uint32_t verts)
-{
-    static int nosnap = -1;
-    if (nosnap < 0)
-        nosnap = getenv("NGB_D3D_NO_QUADSNAP") != NULL;
-    return !nosnap && quad_boxed(verts);
-}
-
-/* Hurricane: the game draws a glyph of the 16 x 16 cells from 1.5 to 17 texels down its cell, so its last row of pixels
- * blends in the second row of the cell below. The game's own font is empty there; x2.1's Chinese glyphs begin there:
- * specks under the words, faint at 1x, plain above it since #312 leaves the edges to QuadSnap, which keeps what the
- * console's pixel centres sample. The quad ends at 16.5 texels instead, its bottom moved up as much (the row left out is
- * empty), so nothing is stretched. Only for a quad that is one such cell of a 256-wide page. */
-static void zh_glyph_bottom(uint32_t verts, float tw, float th)
-{
-    if (tw != 256.0f || !quad_boxed(verts))
-        return;
-    float lo[2], hi[2], y0 = MEMF(verts + 4), y1 = y0, size[2] = { tw, th };
-    for (int axis = 0; axis < 2; axis++) {
-        lo[axis] = hi[axis] = MEMF(verts + 20 + 4 * axis) * size[axis];
-        for (int v = 1; v < 4; v++) {
-            float t = MEMF(verts + v * 28 + 20 + 4 * axis) * size[axis];
-            if (t < lo[axis]) lo[axis] = t;
-            if (t > hi[axis]) hi[axis] = t;
-        }
-    }
-    for (int v = 1; v < 4; v++) {
-        float y = MEMF(verts + v * 28 + 4);
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
-    }
-    float cu = 16.0f * floorf(lo[0] / 16.0f), cv = 16.0f * floorf(lo[1] / 16.0f);
-    if (fabsf(lo[0] - cu - 0.5f) > 0.05f || fabsf(hi[0] - cu - 16.5f) > 0.05f ||
-        fabsf(lo[1] - cv - 1.5f) > 0.05f || fabsf(hi[1] - cv - 17.0f) > 0.05f)
-        return;
-    float end = cv + 16.5f, yend = y0 + (y1 - y0) * (end - lo[1]) / (hi[1] - lo[1]);
-    for (int v = 0; v < 4; v++)
-        if (MEMF(verts + v * 28 + 24) * th > end) {
-            MEMF(verts + v * 28 + 24) = end / th;
-            MEMF(verts + v * 28 + 4) = yend;
-        }
-}
-
-static void edge_inset(uint32_t p, uint32_t verts)
-{
-    static int off = -1;
-    if (off < 0)
-        off = getenv("NGB_NO_EDGE_INSET") != NULL;
-    int scale = ngb_pc_setting(0);
-    if (off)
-        return;
-    uint32_t def = sprite_def(MEM32(p) & 0xFFFF);
-    if (!def)
-        return;
-    uint32_t hdr = MEM32(0x8DBB28 + MEM32(def + 0x10) * 8);
-    if (!hdr)
-        return;
-    uint32_t fmt = MEM32(hdr + 0xC);
-    float tw = (float)(1 << (fmt >> 20 & 0xF)), th = (float)(1 << (fmt >> 24 & 0xF));
-    int snapped = quad_snapped(verts);
-    zh_glyph_bottom(verts, tw, th);                     /* (Hurricane: the Chinese font's, at 1x too) */
-    if (scale <= 1 || snapped)
-        return;
-    for (int axis = 0; axis < 2; axis++) {
-        uint32_t off = 20 + 4 * axis;
-        float lo = MEMF(verts + off), hi = lo;
-        for (int v = 1; v < 4; v++) {
-            float t = MEMF(verts + v * 28 + off);
-            if (t < lo) lo = t;
-            if (t > hi) hi = t;
-        }
-        float size = axis ? th : tw, d = 0.5f / size * (1.0f - 1.0f / scale);
-        if (hi - lo < 4 * d || hi > 4.0f || lo < -4.0f)  /* tiny, or not 0-1 coordinates */
-            continue;
-        for (int v = 0; v < 4; v++) {
-            float t = MEMF(verts + v * 28 + off);
-            MEMF(verts + v * 28 + off) = t == lo ? t + d : t == hi ? t - d : t;
-        }
-    }
-}
-
-void ngb_aspect_tick(void);   /* src/pc_menu.c */
-
-void sub_002216B0(void)
-{
-    ngb_aspect_tick();
-    uint32_t p = eax, verts = esi, def = 0;
-    if (ngb_font_tex_n && (MEM32(p) & 0xFFFF) < 0x200) {
-        def = sprite_def(MEM32(p) & 0xFFFF);
-        int glyph = 0;
-        for (int i = 0; def && i < ngb_font_tex_n; i++)
-            glyph |= ngb_font_tex[i] == MEM32(def + 0x10);
-        if (!glyph)
-            def = 0;
-    }
-    if (!def && (MEM32(p) & 0xFFFF) == 0xC5) {        /* the title's PRESS START BUTTON */
-        extern void ngb_title_seen(void);              /* (src/ingame_menu.c: Return to Main Menu) */
-        extern void ngb_responsive_title(void);
-        ngb_title_seen();
-        ngb_responsive_title();                        /* (src/responsive.c: Start taken at once) */
-    }
-    if (!def && (MEM32(p) & 0xFFFF) == 0x146) {       /* GAME OVER's words: Menus and Screens boxes the screen from its */
-        extern void ngb_gameover_seen(void);           /* first frame, over the dying game (src/ingame_menu.c) */
-        ngb_gameover_seen();
-    }
-    ngb_gp_poll();                                     /* the game's art for the prompts, once loaded */
-    ps_check(MEM32(p) & 0xFFFF);                       /* a PlayStation pad's buttons (#113) */
-    hold_check(MEM32(p) & 0xFFFF);                     /* the techniques' "hold" icons too (#125) */
-    kc_check(MEM32(p) & 0xFFFF);                       /* keys for the button icons (font glyphs too) */
-    {   /* Our pages (Settings, Exit): the Weapon page's category strip (sprites 0x186-0x187, a dark band
-         * with a light underline) is still drawn under them; above 1x its underline showed as a line
-         * across the blade and through our page. Not drawn there. */
-        uint32_t id = MEM32(p) & 0xFFFF;
-        if ((id == 0x186 || id == 0x187) && pt_tabs() == 7 && (MEM8(0xDA41D1) == PT_TAB || MEM8(0xDA41D1) == 6) &&
-            ngb_menu_up()) {
-            eax = 0;
-            esp += 4;
-            return;
-        }
-    }
-    if ((MEM32(p) & 0xFFFF) == 0x16F) {               /* the L plate: how bright, for the keys over it (#215) */
-        s_tab_bright = MEMF(p + 0x1C);
-        s_tab_alpha = MEMF(p + 0x20);
-    }
-    if ((MEM32(p) & 0xFFFF) == 0x17B || (MEM32(p) & 0xFFFF) == 0x177)   /* Weapon's and Exit's plates: where */
-        kc_tab_seen(MEM32(p) & 0xFFFF, MEMF(verts), MEMF(verts + 4), MEMF(verts + 7 * 4), MEMF(verts + 15 * 4),
-                    MEMF(p + 0x1C), MEMF(p + 0x20));
-    if (!def && ngb_recomp_menu_active()) {
-        rp_check(MEM32(p) & 0xFFFF);                   /* RECOMP SETTINGS' header and words */
-        if (rp_skip(MEM32(p) & 0xFFFF)) {              /* and four categories, not six */
-            eax = 0;
-            esp += 4;
-            return;
-        }
-    }
-    sprite_submit();
-    if (eax && s_ov_open > 0 && (MEM32(p) & 0xFFFF) != OV_SPRITE) {   /* the Controls panel: what is under it */
-        float cx = (MEMF(verts) + MEMF(verts + 7 * 4)) / 2, cy = (MEMF(verts + 4) + MEMF(verts + 15 * 4)) / 2;
-        if (cx >= 42 && cx < 690 && cy >= OV_Y - 8 && cy < OV_Y + OV_H * OV_S + 4)
-            for (int v = 0; v < 4; v++) {              /* (the page's frame too) not drawn: off the screen */
-                MEMF(verts + v * 28) = -4096.0f;
-                MEMF(verts + v * 28 + 4) = -4096.0f;
-            }
-    }
-    if (eax && !def && (s_tab_first[2] > 0 || ENV_ONCE("NGB_SPRITE_AT_ANY")) && ENV_ONCE("NGB_SPRITE_AT")) {   /* debugging: sprites at console row y (pause menu) */
-        static int n;
-        float y = (float)atof(ENV_ONCE("NGB_SPRITE_AT")), y0 = MEMF(verts + 4), y1 = MEMF(verts + 15 * 4);
-        uint32_t d = sprite_def(MEM32(p) & 0xFFFF);
-        static uint32_t seen[256];
-        static int ns;
-        uint32_t key = (MEM32(p) & 0xFFFF) << 16 ^ (uint32_t)lroundf(y0 * 7 + y1 * 13);
-        int k = 0;
-        while (k < ns && seen[k] != key) k++;
-        if (k == ns && ns < 256 && n < 200 && ((fabsf(y0 - y) < 1.5f || fabsf(y1 - y) < 1.5f) ||
-                       (y0 < y && y1 > y && MEMF(verts + 7 * 4) - MEMF(verts) > 150))) {
-            seen[ns++] = key;
-            n++;
-            fprintf(stderr, "[AT] %04X tex %X x %.1f..%.1f y %.2f..%.2f v %.4f..%.4f def v %.4f..%.4f size %u\n",
-                    MEM32(p) & 0xFFFF, d ? MEM32(d + 0x10) : 0, MEMF(verts), MEMF(verts + 7 * 4), y0, y1,
-                    MEMF(verts + 24), MEMF(verts + 15 * 4 + 20), d ? MEMF(d + 4) : 0, d ? MEMF(d + 12) : 0,
-                    d ? MEM16(d + 0x16) : 0);
-        }
-    }
-    if (eax)
-        edge_inset(p, verts);
-    if (!def && eax && ENV_ONCE("NGB_SPRITE_DUMP")) {    /* debugging: a sprite's texture as PPM, once */
-        static char done[0x800];
-        uint32_t id = MEM32(p) & 0xFFFF, d = id < 0x800 && !done[id] ? sprite_def(id) : 0;
-        char want[16];
-        snprintf(want, sizeof want, ",%X,", id);
-        char list[256];
-        snprintf(list, sizeof list, ",%s,", ENV_ONCE("NGB_SPRITE_DUMP"));
-        if (d && strstr(list, want)) {
-            done[id] = 1;
-            uint32_t ti = MEM32(d + 0x10);
-            int w, h;
-            uint32_t *px = read_texture(MEM32(0x8DBB28 + ti * 8), MEM32(0x8DBB2C + ti * 8), &w, &h);
-            char path[96];
-            snprintf(path, sizeof path, "sprite_%04X.ppm", id);   /* in the working directory */
-            FILE *f = px ? fopen(path, "wb") : NULL;
-            if (f) {
-                fprintf(f, "P6\n%d %d\n255\n", w, h * 2);
-                for (int i = 0; i < w * h; i++) {          /* colour over grey, then the alpha */
-                    float a = (px[i] >> 24) / 255.0f;
-                    for (int c = 2; c >= 0; c--)
-                        fputc((int)lroundf((px[i] >> (8 * c) & 255) * a + 96 * (1 - a)), f);
-                }
-                for (int i = 0; i < w * h; i++)
-                    for (int c = 0; c < 3; c++)
-                        fputc(px[i] >> 24, f);
-                fclose(f);
-                fprintf(stderr, "[SPRITE] %04X texture %X %dx%d dumped; def uv %.3f %.3f %.3f %.3f size %u %u\n", id, ti, w, h,
-                        MEMF(d), MEMF(d + 4), MEMF(d + 8), MEMF(d + 12), MEM16(d + 0x14), MEM16(d + 0x16));
-            }
-            free(px);
-        }
-    }
-    if (!def && eax && sprite_log()) {
-        static uint32_t seen[2048];
-        static int ns;
-        uint32_t id = MEM32(p) & 0xFFFF, d = sprite_def(id);
-        int k = 0;
-        while (k < ns && seen[k] != id) k++;
-        if (k == ns && ns < 2048 && d) {
-            seen[ns++] = id;
-            uint32_t ti = MEM32(d + 0x10), hdr = MEM32(0x8DBB28 + ti * 8);
-            fprintf(stderr, "[SPRITE] %04X tex %X data %08X fmt %08X uv %.3f %.3f %.3f %.3f at %.0f,%.0f-%.0f,%.0f\n",
-                    id, ti, hdr ? MEM32(hdr + 4) : 0, hdr ? MEM32(hdr + 0xC) : 0,
-                    MEMF(d), MEMF(d + 4), MEMF(d + 8), MEMF(d + 12),
-                    MEMF(verts), MEMF(verts + 4), MEMF(verts + 7 * 4), MEMF(verts + 15 * 4));
-        }
-    }
-    if (!def && eax && ngb_menu_up()) {                /* a button prompt's icon */
-        uint32_t id = MEM32(p) & 0xFFFF;
-        static const uint8_t button[6] = { 0x04, 0x08, 0x02, 0x01, 0x40, 0x80 };  /* X Y B A LT RT */
-        uint32_t d = id >= 5 && id <= 10 ? sprite_def(id) : 0;
-        if (d && MEM32(d + 0x10) == 0)
-            ngb_menu_add_item(MEMF(verts), MEMF(verts + 4), MEMF(verts + 7 * 4),
-                              MEMF(verts + 15 * 4), 1.0f, 0x8B000000u, button[id - 5], 3);
-    }
-    if (!def && eax && ngb_menu_up()) {                /* a pause menu tab: where it is */
-        static const uint16_t tab_id[7] = { 0x17B, 0x17A, 0x178, 0x17C, 0x179, PT_SPRITE, 0x177 };
-        uint32_t id = MEM32(p) & 0xFFFF;
-        for (int t = 0; t < 7; t++)
-            if (id == tab_id[t]) {
-                ngb_menu_add_item(MEMF(verts), MEMF(verts + 4), MEMF(verts + 7 * 4),
-                                  MEMF(verts + 15 * 4), t == MEM8(0xDA41D1) ? 1.0f : 0.4f,
-                                  0x7AB00000u, (uint32_t)t, 1);
-                break;
-            }
-    }
-    if (!def && eax && ngb_menu_up() && ngb_engine_row() >= 0) {   /* plates and the like */
-        float x0 = MEMF(verts), y0 = MEMF(verts + 4), x1 = MEMF(verts + 7 * 4), y1 = MEMF(verts + 15 * 4);
-        float w = x1 - x0, h = y1 - y0;
-        if (w > 8 && h > 8 && w < 600 && h < 200) {
-            uint32_t g = 0x5B000000u | (MEM16(p + 8) & 0xFFF) << 12 |
-                         ((uint32_t)lroundf(w / 4) & 0x3F) << 6 | ((uint32_t)lroundf(h / 4) & 0x3F);
-            ngb_menu_add_item(x0, y0, x1, y1, MEMF(p + 0x1C) * MEMF(p + 0x20), g,
-                              (uint32_t)lroundf(y0) << 16 | ((uint32_t)lroundf(x0) & 0xFFFF), 2);
-        }
-    }
-    if (def && eax) {
-        uint32_t tex = MEM32(def + 0x10);
-        for (int i = 0; i < ngb_font_tex_n; i++)
-            if (ngb_font_tex[i] == tex) {
-                ngb_menu_glyph(MEMF(verts), MEMF(verts + 4), MEMF(verts + 7 * 4),
-                               MEMF(verts + 15 * 4), MEMF(p + 0x1C) * MEMF(p + 0x20),
-                               MEM16(p + 8));
-                break;
-            }
-    }
-}
-
-static void sprite_submit(void)
-{
-    RECOMP_ENTRY(0x002216B0u);
-    uint32_t ebp = 0;
-    ebp = g_ebp;  /* frameless: caller's frame */
-    int _flags = 0; /* fallback flag var */
-    uint32_t _fa = 0, _fb = 0;
-    int32_t _fas = 0, _fbs = 0;
-    (void)_fa; (void)_fb; (void)_fas; (void)_fbs;
-    double _fca = 0.0, _fcb = 0.0;
-    (void)_fca; (void)_fcb;
-    #define fp_push(v) do { double _fp_value = (v); \
-        g_fp_top = (g_fp_top + 7u) & 7u; \
-        g_fp_stack[g_fp_top] = _fp_value; } while (0)
-    #define fp_pop() (g_fp_top = (g_fp_top + 1u) & 7u)
-    #define fp_top() g_fp_stack[g_fp_top]
-    #define fp_st(i) g_fp_stack[(g_fp_top + (i)) & 7u]
-    #define fp_st1() fp_st(1)
-    ebp = g_seh_ebp; /* fpo_leaf: inherit caller's frame */
-
-loc_002216B0: ;
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    esp = esp - 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    PUSH32(esp, ebx);
-    PUSH32(esp, ebp);
-    ebp = MEM32(esp + 0x18);
-    PUSH32(esp, edi);
-    edi = eax;
-    eax = MEM32(edi);
-    ebx = ecx;
-    PUSH32(esp, 0x002216C5u); RECOMP_ABI_CALL(0x0021A960u, sub_0021A960); /* call 0x0021A960 */
-
-loc_002216C5: ;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00221C61; /* je: equal / zero */
-
-loc_002216CD: ;
-    ecx = MEM32(eax + 0x10);
-    if (ecx >= PT_TEX && ecx < PT_TEX + PT_N && s_ready == 1) { /* Settings: ours */
-        ecx = s_entries + (ecx - PT_TEX) * 8;
-        goto pt_entry;
-    }
-    if (ecx == TL_TEX && s_tl_entry) {                 /* the item page's talisman word */
-        ecx = s_tl_entry;
-        goto pt_entry;
-    }
-    if (ecx == DLG_TEX && s_dlg_entry) {               /* Settings: the box's */
-        ecx = s_dlg_entry;
-        goto pt_entry;
-    }
-    if (ecx == OV_TEX && s_ov_entry) {                 /* Settings: the Controls panel's */
-        ecx = s_ov_entry;
-        goto pt_entry;
-    }
-    if (ecx == GL_TEX && s_gl_entry) {                 /* the chosen row's blue */
-        ecx = s_gl_entry;
-        goto pt_entry;
-    }
-    if (ecx == GH_TEX && s_gh_entry) {                 /* the chosen category's */
-        ecx = s_gh_entry;
-        goto pt_entry;
-    }
-    if ((ecx == SM_TEX || ecx == SM_TEX2) && s_sm_entry[1]) {   /* RECOMP SETTINGS' scroll marks */
-        ecx = s_sm_entry[ecx == SM_TEX2];
-        goto pt_entry;
-    }
-    if (ecx >= CP_TEX && ecx < CP_TEX + 2 && s_cp_entry[ecx - CP_TEX]) {   /* Settings: an extra costume's */
-        ecx = s_cp_entry[ecx - CP_TEX];
-        goto pt_entry;
-    }
-    if (ecx == TK_TEX && s_tk_entry) {                 /* Settings: the Q and E keys' */
-        ecx = s_tk_entry;
-        goto pt_entry;
-    }
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0x516) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0x516 (32-bit) */
-    if (CMP_AE(_fa, _fb)) goto loc_00221C61; /* jae: above or equal (unsigned >=) */
-
-loc_002216DC: ;
-    ecx = ecx * 8 + 0x8DBB28;
-pt_entry: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0 (32-bit) */
-    if (CMP_EQ(_fa, _fb)) goto loc_00221C61; /* je: equal / zero */
-
-loc_002216EB: ;
-    edx = MEM32(ecx);
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edx, 0 (32-bit) */
-    MEM32(ebx) = edx;
-    if (CMP_EQ(_fa, _fb)) goto loc_00221C61; /* je: equal / zero */
-
-loc_002216F7: ;
-    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ebp, 0 (32-bit) */
-    ecx = MEM32(ecx + 4);
-    MEM32(ebx + 4) = ecx;
-    edx = MEM32(edi + 0x10);
-    MEM32(ebx + 8) = edx;
-    ecx = (uint32_t)(int32_t)SMEM16(edi + 4);
-    edx = (uint32_t)(int32_t)SMEM16(edi + 6);
-    SET_LO16(ebx, MEM16(eax + 0x14));
-    xmm4.f[0] = (float)(int32_t)ecx; /* cvtsi2ss */
-    SET_LO16(ecx, MEM16(eax + 0x16));
-    xmm5.f[0] = (float)(int32_t)edx; /* cvtsi2ss */
-    edx = (uint32_t)(int32_t)SMEM8(edi + 0xB);
-    MEM16(esp + 0xC) = LO16(ecx);
-    ecx = (uint32_t)(int32_t)SMEM8(edi + 0xC);
-    if (CMP_NE(_fa, _fb)) goto loc_002217BD; /* jne: not equal / not zero */
-
-loc_00221730: ;
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fb = (uint32_t)(0xFFFFFFFFu) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edx, 0xFFFFFFFFu (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_00221740; /* jne: not equal / not zero */
-
-loc_00221735: ;
-    xmm3 = XMM_SCALAR(MEMF(eax + 8)); /* movss */
-    xmm1 = XMM_SCALAR(MEMF(eax)); /* movss */
-    goto loc_00221749;
-
-loc_00221740: ;
-    xmm3 = XMM_SCALAR(MEMF(eax)); /* movss */
-    xmm1 = XMM_SCALAR(MEMF(eax + 8)); /* movss */
-
-loc_00221749: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0xFFFFFFFFu) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0xFFFFFFFFu (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0022175A; /* jne: not equal / not zero */
-
-loc_0022174E: ;
-    xmm0 = XMM_SCALAR(MEMF(eax + 4)); /* movss */
-    xmm2 = XMM_SCALAR(MEMF(eax + 0xC)); /* movss */
-    goto loc_00221764;
-
-loc_0022175A: ;
-    xmm0 = XMM_SCALAR(MEMF(eax + 0xC)); /* movss */
-    xmm2 = XMM_SCALAR(MEMF(eax + 4)); /* movss */
-
-loc_00221764: ;
-    MEMF(esi + 0x18) = xmm2.f[0]; /* movss */
-    MEMF(esi + 0x30) = xmm1.f[0]; /* movss */
-    MEMF(esi + 0x34) = xmm2.f[0]; /* movss */
-    MEMF(esi + 0x50) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x68) = xmm1.f[0]; /* movss */
-    MEMF(esi + 0x6C) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x14) = xmm3.f[0]; /* movss */
-    MEMF(esi + 0x4C) = xmm3.f[0]; /* movss */
-    xmm0 = XMM_SCALAR(MEMF(eax + 8)); /* movss */
-    xmm0.f[0] = xmm0.f[0] - MEMF(eax); /* subss */
-    xmm0.f[0] = xmm0.f[0] * MEMF(edi + 0x14); /* mulss */
-    edx = ZX16(LO16(ebx));
-    xmm1.f[0] = (float)(int32_t)edx; /* cvtsi2ss */
-    xmm0.f[0] = xmm0.f[0] * xmm1.f[0]; /* mulss */
-    xmm1 = XMM_SCALAR(MEMF(eax + 0xC)); /* movss */
-    xmm1.f[0] = xmm1.f[0] - MEMF(eax + 4); /* subss */
-    eax = ZX16(MEM16(esp + 0xC));
-    xmm2.f[0] = (float)(int32_t)eax; /* cvtsi2ss */
-    goto loc_00221850;
-
-loc_002217BD: ;
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fb = (uint32_t)(0xFFFFFFFFu) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edx, 0xFFFFFFFFu (32-bit) */
-    xmm2 = XMM_SCALAR(MEMF(ebp)); /* movss */
-    xmm3 = XMM_SCALAR(MEMF(ebp + 4)); /* movss */
-    xmm0 = XMM_SCALAR(MEMF(ebp + 8)); /* movss */
-    xmm1 = XMM_SCALAR(MEMF(ebp + 0xC)); /* movss */
-    if (CMP_NE(_fa, _fb)) goto loc_00221805; /* jne: not equal / not zero */
-
-loc_002217D6: ;
-    MEMF(esi + 0x68) = xmm2.f[0]; /* movss */
-    MEMF(esi + 0x4C) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x30) = xmm2.f[0]; /* movss */
-    MEMF(esi + 0x14) = xmm0.f[0]; /* movss */
-
-loc_002217EA: ;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0xFFFFFFFFu) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0xFFFFFFFFu (32-bit) */
-    if (CMP_NE(_fa, _fb)) goto loc_0022181B; /* jne: not equal / not zero */
-
-loc_002217EF: ;
-    MEMF(esi + 0x18) = xmm1.f[0]; /* movss */
-    MEMF(esi + 0x34) = xmm1.f[0]; /* movss */
-    MEMF(esi + 0x50) = xmm3.f[0]; /* movss */
-    MEMF(esi + 0x6C) = xmm3.f[0]; /* movss */
-    goto loc_0022182F;
-
-loc_00221805: ;
-    MEMF(esi + 0x68) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x4C) = xmm2.f[0]; /* movss */
-    MEMF(esi + 0x30) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x14) = xmm2.f[0]; /* movss */
-    goto loc_002217EA;
-
-loc_0022181B: ;
-    MEMF(esi + 0x18) = xmm3.f[0]; /* movss */
-    MEMF(esi + 0x34) = xmm3.f[0]; /* movss */
-    MEMF(esi + 0x50) = xmm1.f[0]; /* movss */
-    MEMF(esi + 0x6C) = xmm1.f[0]; /* movss */
-
-loc_0022182F: ;
-    edx = ZX16(MEM16(esp + 0xC));
-    xmm0.f[0] = xmm0.f[0] - xmm2.f[0]; /* subss */
-    xmm0.f[0] = xmm0.f[0] * MEMF(edi + 0x14); /* mulss */
-    ecx = ZX16(LO16(ebx));
-    xmm2.f[0] = (float)(int32_t)ecx; /* cvtsi2ss */
-    xmm0.f[0] = xmm0.f[0] * xmm2.f[0]; /* mulss */
-    xmm1.f[0] = xmm1.f[0] - xmm3.f[0]; /* subss */
-    xmm2.f[0] = (float)(int32_t)edx; /* cvtsi2ss */
-
-loc_00221850: ;
-    eax = MEM32(esp + 0x18);
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    xmm1.f[0] = xmm1.f[0] * MEMF(edi + 0x18); /* mulss */
-    xmm0.f[0] = xmm0.f[0] * MEMF(0x43B494); /* mulss */
-    xmm1.f[0] = xmm1.f[0] * xmm2.f[0]; /* mulss */
-    if (CMP_EQ(_fa, _fb)) goto loc_0022189B; /* je: equal / zero */
-
-loc_00221869: ;
-    ecx = MEM32(eax);
-    fp_push((double)SMEM32(eax)); /* fild */
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp ecx, 0 (32-bit) */
-    if (CMP_GE(_fas, _fbs)) goto loc_00221877; /* jge: greater or equal (signed >=) */
-
-loc_00221871: ;
-    fp_top() = RECOMP_FP_PC(fp_top() + MEMF(0x4148E4)); /* fadd dword ptr [0x4148e4] */
-
-loc_00221877: ;
-    edx = MEM32(eax + 4);
-    MEMF(esp + 0xC) = (float)fp_top(); fp_pop(); /* fstp */
-    _fa = (uint32_t)(edx) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp edx, 0 (32-bit) */
-    fp_push((double)SMEM32(eax + 4)); /* fild */
-    if (CMP_GE(_fas, _fbs)) goto loc_0022188B; /* jge: greater or equal (signed >=) */
-
-loc_00221885: ;
-    fp_top() = RECOMP_FP_PC(fp_top() + MEMF(0x4148E4)); /* fadd dword ptr [0x4148e4] */
-
-loc_0022188B: ;
-    xmm0 = XMM_SCALAR(MEMF(esp + 0xC)); /* movss */
-    MEMF(esp + 0x10) = (float)fp_top(); fp_pop(); /* fstp */
-    xmm1 = XMM_SCALAR(MEMF(esp + 0x10)); /* movss */
-
-loc_0022189B: ;
-    xmm6 = XMM_ZERO(); /* xorps self = zero */
-    _fca = xmm6.f[0]; _fcb = xmm0.f[0]; /* comiss */
-    if ((_fca >= _fcb)) goto loc_00221C61; /* jae: above or equal (unsigned >=) (xmm6.f[0] vs xmm0.f[0]) */
-
-loc_002218A7: ;
-    _fca = xmm6.f[0]; _fcb = xmm1.f[0]; /* comiss */
-    if ((_fca >= _fcb)) goto loc_00221C61; /* jae: above or equal (unsigned >=) (xmm6.f[0] vs xmm1.f[0]) */
-
-loc_002218B0: ;
-    eax = 0; /* xor self */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    SET_LO8(eax, MEM8(edi + 0xA));
-    eax = eax & 0xF;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    _fb = (uint32_t)(0) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    eax = eax - 0;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    if ((_fa == 0)) goto loc_002218EE; /* je: equal / zero */
-
-loc_002218BD: ;
-    eax--;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    if ((_fa == 0)) goto loc_002218D5; /* je: equal / zero */
-
-loc_002218C0: ;
-    eax--;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    xmm3 = XMM_SCALAR(MEMF(0x4148C0)); /* movss */
-    if ((_fa != 0)) goto loc_00221918; /* jne: not equal / not zero */
-
-loc_002218CB: ;
-    xmm4.f[0] = xmm4.f[0] - xmm0.f[0]; /* subss */
-    xmm4.f[0] = xmm4.f[0] - xmm3.f[0]; /* subss */
-    goto loc_002218FE;
-
-loc_002218D5: ;
-    xmm2 = XMM_SCALAR(MEMF(0x4148C0)); /* movss */
-    xmm3 = xmm0; /* movaps */
-    xmm3.f[0] = xmm3.f[0] * xmm2.f[0]; /* mulss */
-    xmm4.f[0] = xmm4.f[0] - xmm3.f[0]; /* subss */
-    xmm4.f[0] = xmm4.f[0] - xmm2.f[0]; /* subss */
-    goto loc_002218F6;
-
-loc_002218EE: ;
-    xmm4.f[0] = xmm4.f[0] - MEMF(0x4148C0); /* subss */
-
-loc_002218F6: ;
-    xmm3 = XMM_SCALAR(MEMF(0x4148C0)); /* movss */
-
-loc_002218FE: ;
-    xmm2 = xmm4; /* movaps */
-    xmm2.f[0] = xmm2.f[0] + xmm0.f[0]; /* addss */
-    MEMF(esi) = xmm4.f[0]; /* movss */
-    MEMF(esi + 0x1C) = xmm2.f[0]; /* movss */
-    MEMF(esi + 0x38) = xmm4.f[0]; /* movss */
-    MEMF(esi + 0x54) = xmm2.f[0]; /* movss */
-
-loc_00221918: ;
-    eax = ZX8(MEM8(edi + 0xA));
-    eax = eax >> 4;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    _fb = (uint32_t)(0) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    eax = eax - 0;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    if ((_fa == 0)) goto loc_0022193B; /* je: equal / zero */
-
-loc_00221924: ;
-    eax--;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    if ((_fa == 0)) goto loc_00221930; /* je: equal / zero */
-
-loc_00221927: ;
-    eax--;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    if ((_fa != 0)) goto loc_0022195A; /* jne: not equal / not zero */
-
-loc_0022192A: ;
-    xmm5.f[0] = xmm5.f[0] - xmm1.f[0]; /* subss */
-    goto loc_0022193B;
-
-loc_00221930: ;
-    xmm0 = xmm1; /* movaps */
-    xmm0.f[0] = xmm0.f[0] * xmm3.f[0]; /* mulss */
-    xmm5.f[0] = xmm5.f[0] - xmm0.f[0]; /* subss */
-
-loc_0022193B: ;
-    xmm5.f[0] = xmm5.f[0] - xmm3.f[0]; /* subss */
-    xmm0 = xmm5; /* movaps */
-    MEMF(esi + 4) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x20) = xmm0.f[0]; /* movss */
-    xmm0.f[0] = xmm0.f[0] + xmm1.f[0]; /* addss */
-    MEMF(esi + 0x3C) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x58) = xmm0.f[0]; /* movss */
-
-loc_0022195A: ;
-    xmm0 = XMM_SCALAR(MEMF(0x4148C8)); /* movss */
-    MEMF(esi + 8) = xmm6.f[0]; /* movss */
-    MEMF(esi + 0x24) = xmm6.f[0]; /* movss */
-    MEMF(esi + 0x40) = xmm6.f[0]; /* movss */
-    MEMF(esi + 0x5C) = xmm6.f[0]; /* movss */
-    MEMF(esi + 0xC) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x28) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x44) = xmm0.f[0]; /* movss */
-    MEMF(esi + 0x60) = xmm0.f[0]; /* movss */
-    eax = ZX8(MEM8(edi + 0x2B));
-    MEM32(esp + 0x10) = eax;
-    fp_push((double)SMEM32(esp + 0x10)); /* fild */
-    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(edi + 0x20)); /* fmul dword ptr [edi + 0x20] */
-    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(0x43B498)); /* fmul dword ptr [0x43b498] */
-    PUSH32(esp, 0x002219A4u); RECOMP_ABI_CALL(0x0036FDB8u, sub_0036FDB8); /* call 0x0036FDB8 */
-
-loc_002219A4: ;
-    ecx = ZX8(MEM8(edi + 0x2A));
-    MEM32(esp + 0x10) = ecx;
-    ebx = eax;
-    ebx = ebx << 8;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    fp_push((double)SMEM32(esp + 0x10)); /* fild */
-    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(edi + 0x1C)); /* fmul dword ptr [edi + 0x1c] */
-    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(0x43B49C)); /* fmul dword ptr [0x43b49c] */
-    PUSH32(esp, 0x002219C3u); RECOMP_ABI_CALL(0x0036FDB8u, sub_0036FDB8); /* call 0x0036FDB8 */
-
-loc_002219C3: ;
-    edx = ZX8(MEM8(edi + 0x29));
-    MEM32(esp + 0x10) = edx;
-    eax = eax & 0xFF;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    ebx = ebx | eax;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    fp_push((double)SMEM32(esp + 0x10)); /* fild */
-    ebx = ebx << 8;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(edi + 0x1C)); /* fmul dword ptr [edi + 0x1c] */
-    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(0x43B49C)); /* fmul dword ptr [0x43b49c] */
-    PUSH32(esp, 0x002219E7u); RECOMP_ABI_CALL(0x0036FDB8u, sub_0036FDB8); /* call 0x0036FDB8 */
-
-loc_002219E7: ;
-    eax = eax & 0xFF;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    ebx = ebx | eax;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    eax = MEM32(edi + 0x28);
-    eax = eax & 0xFF;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    ebx = ebx << 8;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
-    MEM32(esp + 0x10) = eax;
-    fp_push((double)SMEM32(esp + 0x10)); /* fild */
-    if (CMP_GE(_fas, _fbs)) goto loc_00221A0B; /* jge: greater or equal (signed >=) */
-
-loc_00221A05: ;
-    fp_top() = RECOMP_FP_PC(fp_top() + MEMF(0x4148E4)); /* fadd dword ptr [0x4148e4] */
-
-loc_00221A0B: ;
-    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(edi + 0x1C)); /* fmul dword ptr [edi + 0x1c] */
-    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(0x43B49C)); /* fmul dword ptr [0x43b49c] */
-    PUSH32(esp, 0x00221A19u); RECOMP_ABI_CALL(0x0036FDB8u, sub_0036FDB8); /* call 0x0036FDB8 */
-
-loc_00221A19: ;
-    eax = eax & 0xFF;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    ebx = ebx | eax;
-    _fa = (uint32_t)(ebx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* or result */
-    ecx = ebx;
-    edx = ebx;
-    MEM32(esi + 0x10) = ebx;
-    MEM32(esi + 0x2C) = ebx;
-    MEM32(esi + 0x48) = ecx;
-    MEM32(esi + 0x64) = edx;
-    xmm0 = XMM_SCALAR(MEMF(edi + 0x24)); /* movss */
-    _fca = xmm0.f[0]; _fcb = MEMF(0x414904); /* comiss */
-    if ((_fca > _fcb)) goto loc_00221A50; /* ja: above (unsigned >) (xmm0.f[0] vs MEMF(0x414904)) */
-
-loc_00221A3E: ;
-    xmm0 = XMM_SCALAR(MEMF(0x414980)); /* movss */
-    _fca = xmm0.f[0]; _fcb = MEMF(edi + 0x24); /* comiss */
-    if ((_fca <= _fcb || (_fca != _fca || _fcb != _fcb))) goto loc_00221C23; /* jbe: below or equal (unsigned <=) (xmm0.f[0] vs MEMF(edi + 0x24)) */
-
-loc_00221A50: ;
-    fp_push(MEMF(edi + 0x24)); /* fld float */
-    ecx = ZX8(MEM8(edi + 0xA));
-    { double _t = fp_top(); fp_push(_t); } /* fld st(0) */
-    eax = ecx;
-    fp_top() = sin(fp_top()); /* fsin */
-    eax = eax & 0xF;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* and result */
-    _fb = (uint32_t)(0) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    eax = eax - 0;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    MEMF(esp + 0x10) = (float)fp_top(); fp_pop(); /* fstp */
-    fp_top() = cos(fp_top()); /* fcos */
-    MEMF(esp + 0xC) = (float)fp_top(); fp_pop(); /* fstp */
-    if ((_fa == 0)) goto loc_00221A93; /* je: equal / zero */
-
-loc_00221A6F: ;
-    eax--;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    if ((_fa == 0)) goto loc_00221A7C; /* je: equal / zero */
-
-loc_00221A72: ;
-    eax--;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    if ((_fa != 0)) goto loc_00221A99; /* jne: not equal / not zero */
-
-loc_00221A75: ;
-    xmm1 = XMM_SCALAR(MEMF(esi + 0x1C)); /* movss */
-    goto loc_00221A9F;
-
-loc_00221A7C: ;
-    xmm1 = XMM_SCALAR(MEMF(esi + 0x1C)); /* movss */
-    xmm1.f[0] = xmm1.f[0] - MEMF(esi); /* subss */
-    xmm1.f[0] = xmm1.f[0] * MEMF(0x4148C0); /* mulss */
-    xmm1.f[0] = xmm1.f[0] + MEMF(esi); /* addss */
-    goto loc_00221A9F;
-
-loc_00221A93: ;
-    xmm1 = XMM_SCALAR(MEMF(esi)); /* movss */
-    goto loc_00221A9F;
-
-loc_00221A99: ;
-    xmm1 = XMM_SCALAR(MEMF(esp + 0x10)); /* movss */
-
-loc_00221A9F: ;
-    ecx = ecx >> 4;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* shift result */
-    _fb = (uint32_t)(0) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* sub source, before the write */
-    ecx = ecx - 0;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* sub result */
-    if ((_fa == 0)) goto loc_00221ACD; /* je: equal / zero */
-
-loc_00221AA7: ;
-    ecx--;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    if ((_fa == 0)) goto loc_00221AB4; /* je: equal / zero */
-
-loc_00221AAA: ;
-    ecx--;
-    _fa = (uint32_t)(ecx) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fb = (_fa == 0x7FFFFFFFu); /* dec result/SF/OF; CF unchanged */
-    if ((_fa != 0)) goto loc_00221AD4; /* jne: not equal / not zero */
-
-loc_00221AAD: ;
-    xmm0 = XMM_SCALAR(MEMF(esi + 0x3C)); /* movss */
-    goto loc_00221ADA;
-
-loc_00221AB4: ;
-    xmm0 = XMM_SCALAR(MEMF(esi + 0x3C)); /* movss */
-    xmm0.f[0] = xmm0.f[0] - MEMF(esi + 4); /* subss */
-    xmm0.f[0] = xmm0.f[0] * MEMF(0x4148C0); /* mulss */
-    xmm0.f[0] = xmm0.f[0] + MEMF(esi + 4); /* addss */
-    goto loc_00221ADA;
-
-loc_00221ACD: ;
-    xmm0 = XMM_SCALAR(MEMF(esi + 4)); /* movss */
-    goto loc_00221ADA;
-
-loc_00221AD4: ;
-    xmm0 = XMM_SCALAR(MEMF(esp + 0x10)); /* movss */
-
-loc_00221ADA: ;
-    xmm3 = XMM_SCALAR(MEMF(esp + 0xC)); /* movss */
-    xmm2 = XMM_SCALAR(MEMF(esp + 0x10)); /* movss */
-    xmm5 = XMM_SCALAR(MEMF(esi)); /* movss */
-    xmm6 = XMM_SCALAR(MEMF(esi + 4)); /* movss */
-    xmm6.f[0] = xmm6.f[0] - xmm0.f[0]; /* subss */
-    xmm4 = xmm6; /* movaps */
-    xmm5.f[0] = xmm5.f[0] - xmm1.f[0]; /* subss */
-    xmm6.f[0] = xmm6.f[0] * xmm3.f[0]; /* mulss */
-    xmm7 = xmm5; /* movaps */
-    xmm7.f[0] = xmm7.f[0] * xmm3.f[0]; /* mulss */
-    xmm5.f[0] = xmm5.f[0] * xmm2.f[0]; /* mulss */
-    xmm4.f[0] = xmm4.f[0] * xmm2.f[0]; /* mulss */
-    xmm4.f[0] = xmm4.f[0] + xmm7.f[0]; /* addss */
-    xmm4.f[0] = xmm4.f[0] + xmm1.f[0]; /* addss */
-    MEMF(esi) = xmm4.f[0]; /* movss */
-    xmm4 = XMM_ZERO(); /* xorps self = zero */
-    xmm7 = xmm4; /* movaps */
-    xmm7.f[0] = xmm7.f[0] - xmm5.f[0]; /* subss */
-    xmm5 = XMM_SCALAR(MEMF(esi + 0x1C)); /* movss */
-    xmm7.f[0] = xmm7.f[0] + xmm6.f[0]; /* addss */
-    xmm6 = XMM_SCALAR(MEMF(esi + 0x20)); /* movss */
-    xmm6.f[0] = xmm6.f[0] - xmm0.f[0]; /* subss */
-    MEMF(esp + 0xC) = xmm6.f[0]; /* movss */
-    xmm6.f[0] = xmm6.f[0] * xmm2.f[0]; /* mulss */
-    xmm5.f[0] = xmm5.f[0] - xmm1.f[0]; /* subss */
-    xmm7.f[0] = xmm7.f[0] + xmm0.f[0]; /* addss */
-    MEMF(esi + 4) = xmm7.f[0]; /* movss */
-    xmm7 = xmm5; /* movaps */
-    xmm5.f[0] = xmm5.f[0] * xmm2.f[0]; /* mulss */
-    xmm7.f[0] = xmm7.f[0] * xmm3.f[0]; /* mulss */
-    xmm6.f[0] = xmm6.f[0] + xmm7.f[0]; /* addss */
-    xmm6.f[0] = xmm6.f[0] + xmm1.f[0]; /* addss */
-    MEMF(esi + 0x1C) = xmm6.f[0]; /* movss */
-    xmm6 = xmm4; /* movaps */
-    xmm6.f[0] = xmm6.f[0] - xmm5.f[0]; /* subss */
-    xmm5 = XMM_SCALAR(MEMF(esp + 0xC)); /* movss */
-    xmm5.f[0] = xmm5.f[0] * xmm3.f[0]; /* mulss */
-    xmm6.f[0] = xmm6.f[0] + xmm5.f[0]; /* addss */
-    xmm5 = XMM_SCALAR(MEMF(esi + 0x38)); /* movss */
-    xmm6.f[0] = xmm6.f[0] + xmm0.f[0]; /* addss */
-    MEMF(esi + 0x20) = xmm6.f[0]; /* movss */
-    xmm6 = XMM_SCALAR(MEMF(esi + 0x3C)); /* movss */
-    xmm6.f[0] = xmm6.f[0] - xmm0.f[0]; /* subss */
-    MEMF(esp + 0xC) = xmm6.f[0]; /* movss */
-    xmm5.f[0] = xmm5.f[0] - xmm1.f[0]; /* subss */
-    xmm6.f[0] = xmm6.f[0] * xmm2.f[0]; /* mulss */
-    xmm7 = xmm5; /* movaps */
-    xmm7.f[0] = xmm7.f[0] * xmm3.f[0]; /* mulss */
-    xmm6.f[0] = xmm6.f[0] + xmm7.f[0]; /* addss */
-    xmm6.f[0] = xmm6.f[0] + xmm1.f[0]; /* addss */
-    MEMF(esi + 0x38) = xmm6.f[0]; /* movss */
-    xmm5.f[0] = xmm5.f[0] * xmm2.f[0]; /* mulss */
-    xmm6 = xmm4; /* movaps */
-    xmm6.f[0] = xmm6.f[0] - xmm5.f[0]; /* subss */
-    xmm5 = XMM_SCALAR(MEMF(esp + 0xC)); /* movss */
-    xmm5.f[0] = xmm5.f[0] * xmm3.f[0]; /* mulss */
-    xmm6.f[0] = xmm6.f[0] + xmm5.f[0]; /* addss */
-    xmm5 = XMM_SCALAR(MEMF(esi + 0x54)); /* movss */
-    xmm6.f[0] = xmm6.f[0] + xmm0.f[0]; /* addss */
-    MEMF(esi + 0x3C) = xmm6.f[0]; /* movss */
-    xmm6 = XMM_SCALAR(MEMF(esi + 0x58)); /* movss */
-    xmm5.f[0] = xmm5.f[0] - xmm1.f[0]; /* subss */
-    xmm6.f[0] = xmm6.f[0] - xmm0.f[0]; /* subss */
-    MEMF(esp + 0xC) = xmm6.f[0]; /* movss */
-    xmm7 = xmm5; /* movaps */
-    xmm6.f[0] = xmm6.f[0] * xmm2.f[0]; /* mulss */
-    xmm7.f[0] = xmm7.f[0] * xmm3.f[0]; /* mulss */
-    xmm6.f[0] = xmm6.f[0] + xmm7.f[0]; /* addss */
-    xmm6.f[0] = xmm6.f[0] + xmm1.f[0]; /* addss */
-    xmm1 = XMM_SCALAR(MEMF(esp + 0xC)); /* movss */
-    xmm5.f[0] = xmm5.f[0] * xmm2.f[0]; /* mulss */
-    xmm4.f[0] = xmm4.f[0] - xmm5.f[0]; /* subss */
-    xmm1.f[0] = xmm1.f[0] * xmm3.f[0]; /* mulss */
-    xmm4.f[0] = xmm4.f[0] + xmm1.f[0]; /* addss */
-    xmm4.f[0] = xmm4.f[0] + xmm0.f[0]; /* addss */
-    MEMF(esi + 0x54) = xmm6.f[0]; /* movss */
-    MEMF(esi + 0x58) = xmm4.f[0]; /* movss */
-
-loc_00221C23: ;
-    edi = MEM32(edi);
-    eax = edi + -263;
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(7) & 0xFFFFFFFFu;
-    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 7 (32-bit) */
-    if (CMP_A(_fa, _fb)) goto loc_00221C55; /* ja: above (unsigned >) */
-
-loc_00221C30: ;
-    eax = ZX8(MEM8(eax + 0x221C74));
-    { uint32_t _jt = MEM32(eax * 4 + 0x221C6C); /* switch: 2 entries, 2 targets */
-    if (_jt == 0x00221C3Eu) goto loc_00221C3E;
-    if (_jt == 0x00221C50u) goto loc_00221C50;
-    g_seh_ebp = ebp; RECOMP_ITAIL(_jt); return; }
-
-loc_00221C3E: ;
-    ecx = MEM32(esi + 0x38);
-    POP32(esp, edi);
-    POP32(esp, ebp);
-    MEM32(esi + 0x54) = ecx;
-    eax = 1;
-    POP32(esp, ebx);
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    esp += 4; return; /* ret */
-
-loc_00221C50: ;
-    edx = MEM32(esi + 0x1C);
-    MEM32(esi) = edx;
-
-loc_00221C55: ;
-    POP32(esp, edi);
-    POP32(esp, ebp);
-    eax = 1;
-    POP32(esp, ebx);
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    esp += 4; return; /* ret */
-
-loc_00221C61: ;
-    POP32(esp, edi);
-    POP32(esp, ebp);
-    eax = 0; /* xor self */
-    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* xor result */
-    POP32(esp, ebx);
-    _fb = (uint32_t)(8) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
-    esp = esp + 8;
-    _fa = (uint32_t)(esp) & 0xFFFFFFFFu; _fas = (int32_t)(int32_t)(_fa); /* add result */
-    esp += 4; return; /* ret */
-
-    #undef fp_push
-    #undef fp_pop
-    #undef fp_top
-    #undef fp_st
-    #undef fp_st1
-}
-
-
-/* Text in the game's own menu letters as a premultiplied BGRA picture (src/fps_text.c, the frame counter): white,
- * with the soft dark shadow down and right the game's text has, the capital cap pixels tall. 0 while the font is
- * not loaded. */
-int ngb_game_text_picture(const char *s, float cap, uint32_t *out, int maxw, int maxh, int *ow, int *oh)
-{
-    float cell[4];
-    if (!game_font_ready() || glyph('H', cell) < 0 || cap < 4)
-        return 0;
-    float px = cap / 0.66f, k = cap / s_cap_h;        /* (game_text's scale: the capital px * 0.66 tall) */
-    int shadow = cap >= 18 ? 2 : 1, pad = (int)ceilf(cap * 0.2f) + shadow + 2;
-    float base = pad + (s_cap_top + s_cap_h) * k;
-    int w = (int)ceilf(game_text(NULL, 0, 0, s, px, 1.0f, 0, 0)) + 2 * pad;
-    int h = (int)ceilf(base + (cell[3] - cell[1] - s_cap_top - s_cap_h) * k) + pad;
-    if (w > maxw) w = maxw;
-    if (h > maxh) h = maxh;
-    uint8_t *m = calloc((size_t)w * h, 1);
-    float *sh = malloc(sizeof *sh * w * h);
-    if (!m || !sh) {
-        free(m);
-        free(sh);
-        return 0;
-    }
-    game_text(m, w, h, s, px, 1.0f, (float)pad, base);
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
-            sh[y * w + x] = x >= shadow && y >= shadow ? m[(y - shadow) * w + x - shadow] / 255.0f : 0;
-    box_blur(sh, w, h, shadow);
-    for (int i = 0; i < w * h; i++) {
-        float a = m[i] / 255.0f, s2 = fminf(sh[i] * 1.6f, 1.0f) * 0.9f, oa = a + s2 * (1 - a);
-        uint32_t white = (uint32_t)lroundf(a * 255);       /* premultiplied: the shadow adds no colour */
-        out[i] = (uint32_t)lroundf(oa * 255) << 24 | white << 16 | white << 8 | white;
-    }
-    free(sh);
-    free(m);
-    *ow = w;
-    *oh = h;
-    return 1;
-}

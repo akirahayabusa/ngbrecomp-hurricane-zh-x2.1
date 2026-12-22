@@ -60,7 +60,7 @@ recompiled; its main-menu entry is not shown.
 
 ## Release files
 
-Each release on the [Releases](../../releases) page has these files (`<ver>` is the version, e.g. `1.1.7`). All of
+Each release on the [Releases](../../releases) page has these files (`<ver>` is the version, e.g. `1.2.3`). All of
 them need **your own vb-zh-x2.1 disc image** (the retail USA image with the vb-zh-x2.1 patch, or its extracted
 files); none of them holds game data.
 
@@ -114,7 +114,7 @@ F10 frame-rate counter, F11 or Alt+Enter fullscreen. Saves are separate from Xbo
 ## Versions
 
 Releases follow the ngbrecomp version they are based on (`hurricane-v0.9.9` = ngbrecomp 0.9.9); our own
-updates on top of one add `-1`, `-2`, ... The window title shows it: `Ninja Gaiden Black Hurricane_x2.1_v1.1.7`.
+updates on top of one add `-1`, `-2`, ... The window title shows it: `Ninja Gaiden Black Hurricane_x2.1_v1.2.3`.
 
 ## Changes from ngbrecomp
 
@@ -146,7 +146,13 @@ Branch `hurricane`, merged with upstream as it moves on:
 - Upstream's Auto Guard hooks are in its retail sub_0001ACD0 (src/intercept.c, left out); here they are on x2.1's own,
   lifted with its Intercept instruction (`src/hurricane_guard.c`, `tools/make_guard114.py` of the working folder).
 - The icon's picture is our own (upstream's code, our `ngb.ico`), and the Chinese glyphs' quads end before the next
-  row of x2.1's font page (`zh_glyph_bottom` in `src/pause_tab.c`).
+  row of x2.1's font page (`zh_glyph_bottom` in `src/pause_tab_hooks.c`).
+- Upstream's game file integrity check (1.1.10) is kept, its table (`src/game_manifest.h`) made from the vb-zh-x2.1
+  disc instead of the retail one (`tools/gen_manifest.c`: XXH64 of every non-XBE file, as `src/install.c` checks;
+  run on the retail disc it gives upstream's table byte for byte). Its messages name the vb-zh-x2.1 disc, in Chinese
+  then English.
+- Android: SDL's message box (the install's questions) is NgbActivity's own, its text scrolling above buttons that
+  stay on screen: SDL's put a long text over them.
 
 ## Building from source (Windows)
 

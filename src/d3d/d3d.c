@@ -20,6 +20,7 @@
 
 #define D3D_FUNCS_TABLE
 #include "d3d_funcs.h"
+#include "ingame_menu.h"
 
 typedef int (*D3dHandler)(void);
 D3dHandler d3d_handlers[D3DF_COUNT];   /* filled by the renderer when it is on */
@@ -241,6 +242,16 @@ static inline void span_leave(void)
         host_end(s_span_t0);
 }
 
+/* src/native_fps.c: the pictures between the ticks, out of the load like a Direct3D call (the Direct3D calls in them
+ * not taken out twice) */
+void ngb_load_span(int on)
+{
+    if (on)
+        span_enter();
+    else
+        span_leave();
+}
+
 /* The title's CPU load as it ended the frame (sub_0030E140 writes it before presenting), at most 80%:
  * under the limits it sheds work at (90 to 95%: the HUD, the shadow map's quality) -- as the GPU's
  * share is reported as nothing (ngb_gpu_frame_reached). */
@@ -304,10 +315,9 @@ int d3d_hook(int fn)
      * (Direct3D_CreateDevice takes 0x3D9588 as set), in the title's own buffer. NGB_D3D_KICKOFF_KB=n another
      * size, 0 the title's. */
     if (fn == D3DF_Direct3D_CreateDevice) {
-        int ngb_pc_setting(int which);
         const char *thread = getenv("NGB_D3D_THREAD"), *k = getenv("NGB_D3D_KICKOFF_KB");
         const char *interp = getenv("NGB_INTERP");   /* Frame Interpolation starts the recording too (as src/d3d/hle.cpp; */
-        int interp_on = interp ? strcmp(interp, "0") != 0 : ngb_pc_setting(45) != 0;   /* turned on later, 32 KB) */
+        int interp_on = interp ? strcmp(interp, "0") != 0 : ngb_pc_setting(45) != 0 || ngb_pc_setting(65) != 0;   /* turned on later, 32 KB) */
         int threaded = thread ? strcmp(thread, "0") != 0 : ngb_pc_setting(30) != 0 || interp_on;
         unsigned kb = k ? (unsigned)atoi(k) : threaded && s_hle > 0 ? 256 : 0;   /* (only with the port's renderer) */
         if (kb >= 4 && kb <= 512 && kb * 1024u > MEM32(0x3D9588) && kb * 1024u * 4 <= MEM32(0x3D958C)) {
@@ -381,7 +391,6 @@ void d3d_visibility_hook(void)
  * late now and then, and the shadow came and went every second or so, in nearly every area. The GPU's
  * share is reported as nothing, unless Graphics > Lower Detail Under Load keeps the title's own measurement:
  * on a slower PC its easing off steadied the frame time (#114). NGB_GPU_LOAD=1 or 0 overrides the setting. */
-int ngb_pc_setting(int which);
 void ngb_gpu_frame_reached(void)
 {
     static int forced = -2;
