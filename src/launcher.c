@@ -162,7 +162,6 @@ void ngb_settings_defaults(NgbSettings *s)
     s->mouse_bow_aim = 1;   /* (the mouse did nothing while aiming: on, it only adds the aim to it, #218) */
     s->quick_menu_scale = 0;    /* the quick menu off unless chosen (Gameplay) */
     s->touch_opacity = 100;     /* (the touch controls as 1.0.2 drew them) */
-    s->touch_layout = 1;        /* Classic (#285) */
     s->touch_autohide = 0;      /* the touch controls always shown unless their hide button says (#285) */
     s->skip_intro = 0;
     s->show_launcher = 1;
@@ -240,8 +239,6 @@ void ngb_settings_load(NgbSettings *s)
             s->text_language = !SDL_strncasecmp(val, "en", 2) ? 1 : !SDL_strncasecmp(val, "ja", 2) ? 2 : 0;   /* english, en, Japanese, ja... */
         } else if (!strcmp(key, "bow_crosshair")) {
             s->bow_crosshair = atoi(val) != 0;
-        } else if (!strcmp(key, "touch_layout")) {
-            s->touch_layout = atoi(val) == 1;
         } else if (!strcmp(key, "touch_opacity")) {
             s->touch_opacity = ngb_touch_opacity_value(atoi(val));
         } else if (!strcmp(key, "touch_autohide")) {
@@ -280,6 +277,8 @@ void ngb_settings_load(NgbSettings *s)
             s->smooth_glow = 2;
         } else if (!strcmp(key, "bloom")) {   /* 2 On, 3 Off; 0 Original and 1 Reduced are On now (#270) */
             s->smooth_glow = atoi(val) == 3 ? 3 : 2;
+        } else if (!strcmp(key, "menu_resolution")) {
+            s->menu_high = !strcmp(val, "high");
         } else if (!strcmp(key, "texture_packs")) {
             s->texture_packs = atoi(val) != 0;
         } else if (!strcmp(key, "monitor")) {
@@ -327,10 +326,6 @@ void ngb_settings_load(NgbSettings *s)
      * gets it once, whatever it had */
     if (defaults < 6)
         s->positional_audio = 1;
-    /* 1.0.3 made Classic the touch layout's default (#285): every file from before gets it once (they all had the
-     * other written, chosen or not); its switch goes back */
-    if (defaults < 7)
-        s->touch_layout = 1;
     snap_size(s);
 }
 
@@ -368,6 +363,7 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "shadow_resolution = %d\n", s->shadow_scale);
     fprintf(f, "bloom = %d\n", s->smooth_glow);   /* 2 On, 3 Off */
     fprintf(f, "texture_packs = %d\n", s->texture_packs);
+    fprintf(f, "menu_resolution = %s\n", s->menu_high ? "high" : "original");
     fprintf(f, "monitor = %d\n", s->monitor);
     fprintf(f, "detail_under_load = %d\n", s->detail_under_load);
     fprintf(f, "render_thread = %d\n", s->render_thread);
@@ -390,7 +386,6 @@ void ngb_settings_save(const NgbSettings *s)
     fprintf(f, "boss_names = %d\n", s->boss_names);
     fprintf(f, "menu_aspect = %d\n", s->menu_aspect);
     fprintf(f, "keep_60fps = %d\n", s->keep_60fps);
-    fprintf(f, "touch_layout = %d\n", s->touch_layout);
     fprintf(f, "touch_opacity = %d\n", ngb_touch_opacity_value(s->touch_opacity));
     fprintf(f, "touch_autohide = %d\n", s->touch_autohide);
 #ifdef __ANDROID__

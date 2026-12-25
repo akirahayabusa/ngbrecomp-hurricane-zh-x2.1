@@ -48,7 +48,11 @@ No game data is included. You need your own copy of the game and the x2.1 patch.
   (Off / Clear / Mixed / Console, Mixed by default) under Sound; sound mixed on the PC (the game's DirectSound on a host mixer: positional 3D sound, the console's
   room reverb, and 5.1 surround with Audio Output Auto / Stereo / 5.1); about 250 MB of video memory at the default settings (was over 3 GB before 0.9.27), and
   textures unused for 30 s give their memory back, so long sessions no longer run out of it; SDL3 for controllers
-  on Windows and Linux, with the 2026 Steam Controller (since 1.0.7).
+  on Windows and Linux, with the 2026 Steam Controller (since 1.0.7); since 1.2.5 Graphics > Menu Resolution (the
+  pause menu's Settings and Exit pages drawn at twice the size, or with a texture pack's plates) and Button
+  Resolution, BC7 `.dds` texture packs, Android touch controls moved and resized in their own editor, and the
+  support for a mod bringing over Sigma's air bow (`src/sigma_air_bow.c`; without such a mod the game is unchanged,
+  and x2.1's `ryu.chr` is the retail one).
 - The arcade Ninja Gaiden on the Han's bar cabinet and in the main menu (once unlocked), recompiled as programs
   of their own (`NinjaTrilogy.exe`, `NinjaTomoe.exe`; upstream #18): the game hands over to it and back. With the
   text in Chinese the game starts the Japanese build, as on the Xbox.
@@ -151,6 +155,9 @@ Branch `hurricane`, merged with upstream as it moves on:
   disc instead of the retail one (`tools/gen_manifest.c`: XXH64 of every non-XBE file, as `src/install.c` checks;
   run on the retail disc it gives upstream's table byte for byte). Its messages name the vb-zh-x2.1 disc, in Chinese
   then English.
+- `recomplauncher.json` (for RecompLauncher, since 1.2.5) names this fork, its programs (the Windows one in the
+  zip's `ngb-hurricane-zh-x2.1` folder) and the vb-zh-x2.1 disc (checked by its `NinjaFCJ.xbe`); upstream's Text
+  Language row is left out (Chinese at each start). Untested with the launcher itself.
 - Android: SDL's message box (the install's questions) is NgbActivity's own, its text scrolling above buttons that
   stay on screen: SDL's put a long text over them.
 

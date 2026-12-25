@@ -34,7 +34,9 @@
 #define ftello _ftelli64
 #define off_t int64_t
 #else
+#include <fcntl.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/wait.h>
 #endif
 
@@ -851,6 +853,42 @@ static void remove_tree(const char *path)
     rmdir(path);
 }
 
+void ngb_remove_tree(const char *path) { remove_tree(path); }
+int ngb_is_link(const char *path) { return is_link(path); }
+
+/* The system holds the lock and drops it however the program ends; the file staying behind means nothing. */
+intptr_t ngb_setup_lock(const char *save_dir)
+{
+    char path[4200];
+    snprintf(path, sizeof path, "%s/setup.lock", save_dir);
+#if defined(_WIN32)
+    HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_SHARING_VIOLATION ? -1 : 0;
+    return (intptr_t)h;
+#else
+    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return 0;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK) {   /* (a file system without locks: as before) */
+        close(fd);
+        return -1;
+    }
+    return (intptr_t)fd + 1;
+#endif
+}
+
+void ngb_setup_unlock(intptr_t lock)
+{
+    if (lock <= 0)
+        return;
+#if defined(_WIN32)
+    CloseHandle((HANDLE)lock);
+#else
+    close((int)(lock - 1));
+#endif
+}
+
 /* The file an install leaves in its folder: what install_from may replace with a new one. */
 #define INSTALL_MARK ".ngb-install"
 
@@ -1044,6 +1082,7 @@ static int pick_disc(char *out, size_t n)
 #endif
 
 static int install_image(const char *src, const char *dest);
+static int s_copy_folder;   /* ngb_install_whole: a folder of extracted files is copied, not used in place */
 
 /* Install from src (an image, an archive, or a directory/default.xbe) into
  * dest: extracted beside it first and moved there whole, so an install cut
@@ -1056,7 +1095,7 @@ static int install_from(const char *src, const char *dest)
     int rc;
 
     if (!(dot && (!strcasecmp(dot, ".iso") || !strcasecmp(dot, ".xiso") ||
-                  !strcasecmp(dot, ".7z") || !strcasecmp(dot, ".zip"))) && !is_fd_image(src))
+                  !strcasecmp(dot, ".7z") || !strcasecmp(dot, ".zip"))) && !is_fd_image(src) && !s_copy_folder)
         return install_image(src, dest);
     if (!may_replace(dest)) {
         fail("%s is not empty and is not an earlier install of the game: choose an empty folder.", dest);
@@ -1091,6 +1130,91 @@ static int install_from(const char *src, const char *dest)
     return rc;
 }
 
+/* A folder of extracted files copied into dest: the game's own files and nothing else in it, each checked as
+ * one taken from a disc image is. */
+static int copy_folder(const char *src, const char *dest)
+{
+    static const char *const programs[] = { "default.xbe", "NinjaTrilogy.xbe", "NinjaTomoe.xbe" };
+    static unsigned char buf[1 << 20];
+    int any = getenv("NGB_ANY_XBE") != NULL;
+    uint64_t done = 0, total = 0;
+
+    if (!any && ngb_check_xbe(src) != 0) {
+        fail(NGB_WRONG_DISC);
+        return -1;
+    }
+    for (int i = 0; i < NGB_MANIFEST_COUNT; i++)
+        total += s_game_manifest[i].size;
+    for (int i = 0; i < NGB_MANIFEST_COUNT + 3; i++) {
+        const NgbManifestFile *m = i < NGB_MANIFEST_COUNT ? &s_game_manifest[i] : NULL;
+        const char *rel = m ? m->path : programs[i - NGB_MANIFEST_COUNT];
+        char from[4096], to[4200];
+        XXH64_state_t xxh;
+        uint64_t size = 0;
+        size_t got;
+        FILE *in, *out;
+
+        snprintf(from, sizeof from, "%s/%s", src, rel);
+        snprintf(to, sizeof to, "%s/%s", dest, rel);
+        in = fopen(from, "rb");
+#if !defined(_WIN32)
+        if (!in && errno == ENOENT)
+            in = open_ci(src, rel);
+#endif
+        if (!in) {
+            if (!m)
+                continue;   /* (default.xbe was checked above; the arcade's are the player's to have) */
+            fail("游戏文件夹不完整：缺少 %s。请从完整无误的「忍者龙剑传 黑之章 飓风版[中英] vb-zh-x2.1」镜像重新解压。\n\n"
+                 "The folder is incomplete: %s is missing. Extract it again from a clean vb-zh-x2.1 disc image "
+                 "(the retail USA disc with the x2.1 patch).", rel, rel);
+            return -1;
+        }
+        char *slash = strrchr(to, '/');
+        *slash = 0;
+        if (mkdirs(to) != 0) {
+            fclose(in);
+            fail_mkdirs(to);
+            return -1;
+        }
+        *slash = '/';
+        if (!(out = fopen(to, "wb"))) {
+            fclose(in);
+            fail("Cannot write %s: %s", to, strerror(errno));
+            return -1;
+        }
+        XXH64_reset(&xxh, 0);
+        while ((got = fread(buf, 1, sizeof buf, in)) > 0) {
+            if (s_cancel || fwrite(buf, 1, got, out) != got) {
+                if (s_cancel)
+                    fail("Cancelled.");
+                else
+                    fail("Cannot write %s: %s", to, strerror(errno));
+                fclose(in);
+                fclose(out);
+                return -1;
+            }
+            XXH64_update(&xxh, buf, got);
+            size += got;
+            if (m)
+                progress(done + size, total);
+        }
+        int bad = ferror(in);
+        fclose(in);
+        if (fclose(out) != 0) {
+            fail("Cannot write %s: %s", to, strerror(errno));
+            return -1;
+        }
+        if (bad || (m && !any && (size != m->size || XXH64_digest(&xxh) != m->xxh64))) {
+            fail("游戏文件夹里的文件已损坏：%s 校验不通过。请从完整无误的「忍者龙剑传 黑之章 飓风版[中英] vb-zh-x2.1」镜像重新解压。\n\n"
+                 "The folder's files appear damaged: %s failed its check. Extract it again from a clean vb-zh-x2.1 "
+                 "disc image (the retail USA disc with the x2.1 patch).", rel, rel);
+            return -1;
+        }
+        done += size;
+    }
+    return 0;
+}
+
 static int install_image(const char *src, const char *dest)
 {
     char dir[4096];
@@ -1098,13 +1222,13 @@ static int install_image(const char *src, const char *dest)
 
     /* A default.xbe or a folder of extracted files: run from there. */
     if (is_dir(src) && has_xbe(src))
-        return 1;
+        return s_copy_folder ? copy_folder(src, dest) : 1;
     snprintf(dir, sizeof dir, "%s", src);
     if (dot && !strcasecmp(dot, ".xbe")) {
         char *slash = strrchr(dir, '/');
         if (slash) *slash = 0;
         if (has_xbe(dir))
-            return 1;
+            return s_copy_folder ? copy_folder(dir, dest) : 1;
         fail("There is no default.xbe in %s.", dir);
         return -1;
     }
@@ -1131,6 +1255,33 @@ static int install_image(const char *src, const char *dest)
     return -1;
 }
 
+int ngb_install_whole(const char *src, const char *installed)
+{
+    char part[4200], path[4096], detail[512];
+    int rc;
+
+    s_err[0] = 0;
+    /* What a run ended halfway left (the caller sees to it that none is still running) */
+    snprintf(part, sizeof part, "%s.partial.unpack", installed);
+    remove_tree(part);
+    snprintf(part, sizeof part, "%s.partial", installed);
+    remove_tree(part);
+    if (has_xbe(installed) && ngb_check_xbe(installed) == 0 && ngb_check_files(installed, detail, sizeof detail) == 0)
+        return 1;
+    if (!src || !*src) {
+        fail("The game is not installed yet: give your copy with --game=<disc image or folder>.");
+        return -1;
+    }
+    snprintf(path, sizeof path, "%s", src);
+#if defined(_WIN32)
+    to_slashes(path);
+#endif
+    s_copy_folder = 1;
+    rc = install_from(path, installed);
+    s_copy_folder = 0;
+    return rc == 0 ? 0 : -1;
+}
+
 int ngb_install(const char *src, const char *installed, char *out, size_t n)
 {
     int in_place = 0;
@@ -1139,13 +1290,25 @@ int ngb_install(const char *src, const char *installed, char *out, size_t n)
         snprintf(out, n, "%s", src);
         in_place = 1;
     } else {
+        char dir[4096];
+        intptr_t lock = 0;
+        snprintf(dir, sizeof dir, "%s", installed);
+        char *slash = strrchr(dir, '/');
+        if (slash && !strcmp(slash, "/game")) {   /* (a save folder's, which --prepare installs into too) */
+            *slash = 0;
+            if ((lock = ngb_setup_lock(dir)) < 0) {
+                fail("Another setup of the game is still running.");
+                return -1;
+            }
+        }
         int rc = install_from(src, installed);
+        ngb_setup_unlock(lock);
         if (rc < 0)
             return -1;
         if (rc == 1) {   /* a folder or default.xbe: use it in place */
             snprintf(out, n, "%s", src);
             if (!is_dir(src)) {
-                char *slash = strrchr(out, '/');
+                slash = strrchr(out, '/');
                 if (slash) *slash = 0;
             }
             in_place = 1;

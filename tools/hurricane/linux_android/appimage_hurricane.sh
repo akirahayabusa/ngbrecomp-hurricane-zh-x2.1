@@ -70,6 +70,7 @@ cp "$toolkit/NOTICE" "$lic/NOTICE-xboxrecomp.txt"
 cp "$toolkit/LICENSES/LGPL-2.1.txt" "$lic/"
 cp "$here/ngb.png" "$app/ngb-hurricane-zh-x2.1.png"
 cp "$here/ngb.png" "$app/.DirIcon"
+cp "$repo/recomplauncher.json" "$app/"   # (1.2.5: RecompLauncher reads it from the AppDir root)
 cat > "$app/ngb-hurricane-zh-x2.1.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application

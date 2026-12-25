@@ -35,7 +35,6 @@ typedef struct NgbSettings {
     int frame_interp;       /* Graphics > Frame Interpolation (src/d3d/gpu/threaded.cpp, #226): 0 off, 1 Full Rate, 2 Half Rate, 3 2x */
     int text_language;      /* settings.ini text_language (no menu, #236): 0 auto (the system's language), 1 English, 2 Japanese */
     int bow_crosshair;      /* Gameplay > Bow Crosshair: a dot in the middle while aiming a bow in first person (src/camera.c, #228) */
-    int touch_layout;       /* Android: the touch controls' layout, 0 the other one, 1 Classic, the default (src/touch_pad.c, #285) */
     int touch_opacity;      /* Android: the touch controls' opacity, percent, 30..100 (their button, #285) */
     int touch_autohide;     /* Android: 1 the touch controls hidden when untouched 3 s (their button, #285) */
     int gpu_driver;         /* Android: Graphics > GPU Driver, 0 the phone's own, 1 Turnip; read only where both work
@@ -54,6 +53,7 @@ typedef struct NgbSettings {
     int hud_aspect;         /* Display > HUD Aspect: 0 stretched as the game's widescreen mode draws it, 1 its own shape (the renderer narrows only the HUD's elements: src/d3d/vk/backend.cpp, #220 #219) */
     int audio_output;       /* 0 auto (5.1 on a 5.1 or 7.1 device), 1 stereo, 2 5.1 (src/audio/dsound_hle.cpp) */
     int smooth_glow;        /* Bloom: 2 On (#248, #270), 3 Off (src/d3d/vk/glow_options.h; 0 Original and 1 Reduced by NGB_BLOOM only) */
+    int menu_high;          /* Graphics > Menu Resolution: 1 High, 0 Original (the pause menu's Settings and Exit pages, #356) */
     int texture_packs;      /* Graphics > Texture Packs: 1 On, 0 Off (#344) */
     int monitor;            /* Display > Monitor: 0 Auto (where the desktop puts the window), n the n-th display (#197) */
     int detail_under_load;  /* the game's own detail lowering when the GPU looks busy (src/d3d/d3d.c, #50, #114) */

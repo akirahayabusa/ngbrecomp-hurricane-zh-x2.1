@@ -352,3 +352,7 @@ cat	Controls	按键	P
 	Variable (VFR)	可变（VFR）	P
 	120 FPS (Fixed)	120 FPS（固定）	P
 	(unplugged)	（未连接）	E
+# --- 1.2.4-1.2.5 (Menu Resolution; Button Resolution on the Graphics page)
+	Menu Resolution	菜单清晰度	E
+	The plates and bars of the pause menu's Settings and Exit pages. High: sharper, or your texture pack's.	暂停菜单设置页与退出页的底板和横条。高：更清晰，或使用材质包里的	E
+	Original: the button prompts as sharp as the game's own. High: drawn sharper, the Xbox buttons too.	原版：按键图标与游戏自己的一样清晰。高：画得更清晰，Xbox 按键也是	E

@@ -56,7 +56,7 @@ typedef enum NgbSettingId {
     NGB_SET_INTERP          = 45,
     NGB_SET_CHEATS_UNLOCKED = 46,
     NGB_SET_SHURIKEN        = 47,
-    NGB_SET_TOUCH_LAYOUT    = 48,
+    /* 48 was the touch controls' layout (two of them, before their editor) */
     NGB_SET_TOUCH_OPACITY   = 49,
     NGB_SET_TOUCH_AUTOHIDE  = 50,
     NGB_SET_FOV             = 51,
@@ -75,7 +75,9 @@ typedef enum NgbSettingId {
     NGB_SET_MONITOR         = 64,
     NGB_SET_FRAMERATE       = 65,
     NGB_SET_VFRLIMIT        = 66,
-    NGB_SET_COUNT           = 67
+    NGB_SET_MENURES         = 67,
+    NGB_SET_BUTTONRES       = 68,
+    NGB_SET_COUNT           = 69
 } NgbSettingId;
 
 /*
@@ -145,6 +147,8 @@ typedef enum NgbSettingId {
     X(NGB_SET_MUSICVOL,    "Music Volume",            "Sets the music volume.") \
     X(NGB_SET_SEVOL,       "Sound Effects Volume",    "Sets the sound effects volume.") \
     X(NGB_SET_VOICEVOL,    "Voice Volume",            "Sets the voice volume.") \
-    X(NGB_SET_TEXPACK,     "Texture Packs",           "Uses custom textures from the textures folder. Off: the game's original textures.")
+    X(NGB_SET_TEXPACK,     "Texture Packs",           "Uses custom textures from the textures folder. Off: the game's original textures.") \
+    X(NGB_SET_MENURES,     "Menu Resolution",         "The plates and bars of the pause menu's Settings and Exit pages. High: sharper, or your texture pack's.") \
+    X(NGB_SET_BUTTONRES,   "Button Resolution",       "Original: the button prompts as sharp as the game's own. High: drawn sharper, the Xbox buttons too.")
 
 #endif

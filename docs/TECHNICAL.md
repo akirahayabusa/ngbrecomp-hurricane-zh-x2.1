@@ -124,7 +124,9 @@ from Linux x86-64:
   are still not read after 20 s of frames, stand-ins: Kenney's sticks and d-pad, `assets/touch`, and dark
   buttons lettered in Noto Sans), drawn by the
   presenter over the whole window (`layer_draw`, a premultiplied picture blended by one draw), read into
-  the keyboard's pad state while no controller is connected and taken through the pad's bindings. The
+  the keyboard's pad state while no controller is connected and taken through the pad's bindings. Their editor
+  (the edit button; `edit_touch`) moves and resizes them; those changed are kept in `touch.ini` beside
+  `settings.ini`, each from the screen edge it is nearest, in screen heights. The
   prompts are the pad's until a key is pressed.
 - **The first start:** the disc image is chosen with the system's file picker, which gives the app that
   one file and needs no storage permission (`NgbActivity.java`: its path where readable, else an open
@@ -314,7 +316,7 @@ lists five (0 and 4-7, the table at 0x3E9D10), the locked ones as white shapes, 
 own, with the game's unused first two shapes of cos_menu.spr (0x755-0x756); unlocked, the default costume's
 picture as a silhouette with the name across it (made at run time from the player's copy, `src/pause_tab.c`), or
 the player's own picture, without the name, from the texture packs' folder: `costume_shinobi` and
-`costume_future`, `.png` or `.dds` (DXT1/3/5, 32-bit, or 8-bit with a palette), drawn at the game's pictures' size
+`costume_future`, `.png` or `.dds` (DXT1/3/5, BC7, 32-bit, or 8-bit with a palette), drawn at the game's pictures' size
 (256x512; larger ones halved until they fit 512x1024).
 What unlocks them follows Ninja Gaiden (2004) (#316, #264), read from the system data the game keeps its records in:
 SHINOBI with any clear of the story (flag 7, Hard unlocked, 0xDB9472), FUTURE with a Master Ninja clear
@@ -559,6 +561,61 @@ case-blind). Game files taken from mods are listed in `<save folder>/mods-cache.
 game's own file is put back over its cached copy at the next start (the game never checks its cache again).
 The quick menu's icons read `spr.afs` the same way. The log names each file taken (`[MODS]`).
 
+Sigma's air bow (`src/sigma_air_bow.c`): Ninja Gaiden Sigma's mid-air bow shots can come over as a mod made of
+Sigma's own data, and the port knows the targeting kinds and the condition they use. Ryu's actions are
+`ryu.chr`'s (cmn.afs #141): its section 4 is 17 tables, found by the offsets at its start ("parts", our name;
+neither game names them). Part 0 has a record for each action, part 1 the ranges of action numbers, part 3
+property records by key, part 6 the scripts that pick the next action, part 7 the groups (group n = a list of
+actions in part 5), part 9 per action how it picks and aims at a target (byte +9, its low 7 bits: the targeting
+kind, also our name) and when (byte +2, the condition), part 14 modifiers by action or group (type 6: a hit's
+damage factor), part 15 the hit records. Sigma added targeting kinds 43 (the down shot's rolls, scored as the
+draw), 44 (the first release, aimed the way Ryu faces), 45 (the other releases, aimed down), its 42 for the draw
+(a target ahead of Ryu and near him preferred, gathered with the objects of type 0xD9), and condition 0x24 (the
+record's reach covers a character target). The four functions that read them, `sub_0002CE50` (scoring),
+`sub_0002F4D0` (gathering), `sub_0002FB40` (the type 0xD9 search) and `sub_0002DB20` (the walk through an
+action's records), are copies of the lifted ones with Sigma's cases put in; Black's own data never uses these
+numbers, so without a mod they do what the lifted ones do. What a mod changes, from PS3 Sigma's files:
+
+- `ryu.chr`, the actions: Sigma's air bow actions (its 1814-1827) added as Black's 1526-1539 (part 0's records,
+  part 1's range; Sigma's 1130, the air fall, is Black's 937). Sigma's groups 52 and 53 of them become Black's 134
+  and 135 (new part 5 lists, part 7 entries). The scripts that start them from the Projectile button in the air
+  (part 6: Sigma's list 1 #46 after Black's #40, list 2 #93 and #94 after Black's #67; Sigma's 1209 is Black's
+  1008, 326/327 291/292, groups 70/71 68/69, and Sigma's test of its own 1861/1862 dropped); the game zeroes a
+  script stored after part 6's table at load, so the table moves to the end of the file. Sigma's part 3 records
+  for the new groups and actions (keys 10, 13, 19, 22, 28: the aim, the directions), and the part 9 records of
+  1526-1539, their hit class 0xD0 being Black's 0x97. The tables that grow are copied to the end of the file and
+  their offsets pointed there, and the old copies cut, or the file outgrows its allocation (below).
+- `ryu.chr`, the targeting kinds: in part 9 the targeting kinds and conditions stay Sigma's, except the draw:
+  Sigma's 42 becomes 49. Black's 42 drops the target (Ryu's 514, 516, 557...); Sigma moved that
+  one to 49 to give the draw 42, and the mod makes the opposite swap, so every number means one thing in both
+  games' data and Black's eight kind-42 records stay as they are. (Sigma's gathering picks kinds by a bit mask
+  that stops at 48; Black compares each kind with one number, and never tells 42 from 49 but in the cases added
+  here.) 46-48 are left free: Sigma's Rachel uses them.
+- `ryu.chr`, the air damage (about 0.7 of a ground shot's): part 7 gets a group 136 of 1526-1539, and part 14
+  Sigma's type-6 records for its group 125 (its air bow actions), their group number changed from 125 to 136 and
+  put before Black's (the first match wins). The records for Sigma's own characters (types 112-133, objects in
+  Black) and those no lookup reaches are left out. Part 15 and everything after it moves down, and every offset
+  the game relocates (`sub_00033D60`) with it.
+- The motions: Ryu's body in the bow's motion set `rs_bw.mot` (#12, Sigma's slots 1150-1175), the bow's own in
+  `bow02.mtn` (#79, slots 150, 151, 155, 156, 160, 161, 165, 166, 170, 175), the arrow's in `arw02.mtn` (#81,
+  slots 150, 156, 160, 166, 175; without them the arrow flies to the world's origin), and `ryu.mtn` (#22) the
+  records that point at them with Sigma's events: only 1150, 1151, 1155, 1156, 1160, 1161, 1165 and 1166, the ones
+  the actions use, and 11 stock records pointed at identical earlier ones, so that it stays within its size
+  (below). Records 1151 and 1161, the down shots' releases, keep Sigma's motion event "13 1 8" (the arrow to
+  action 0x15).
+- `itemgrp` (cmn #302, #305, #329; live00 #3, #7, #12; all the same): the arrows (group 17) get Sigma's mode 8 ->
+  action 0x15, action 0x15's record (action 1's), and its entry in the group's third table, command 0x4E with its
+  third byte 1: the arrow's glow, as action 1's entry starts it (Sigma's has 0, and its down shots fly without it).
+- `arw01/02/03.itm` (cmn #209-211): the table of scripts by the arrow's action gets entry 0x15 = entry 1's, the
+  flight; without it the arrow stops in the air. `arw03.itm`, the bomb arrow, also gets damage entry 0x15 = 600
+  with hit record 0 (without it the down shot's arrow hits for nothing; Sigma's hit record 3 has no counterpart in
+  Black).
+- `load_img.bin`: the new sizes of `ryu.chr` and the six `itemgrp` copies.
+
+The limits: `ryu.chr` must stay within its allocation and its room in cmn.afs (0x40800), or in Mission Mode a
+weapon swap breaks the weapon's sound bank; `ryu.mtn` within 1327104 bytes, or Mission Mode loads Ryu in a
+T-pose; and every AFS name record's +44 must be its entry's own size, or the air bow's motions T-pose.
+
 Save slots (`src/save_slots.c`): the game lists its saves by the number each name starts with ("2. CHAPTER 7
 004:51" is No. 2, 1 to 30) and shows one save a number, so two saves of one number (copied in by hand, or left by
 saving over a slot on Linux before 0.9.10) hid each other. At each start, of a number's saves the newest stays and
@@ -658,7 +715,8 @@ grid never follows the time measured between presents. Pictures there is no time
 
 Each extra picture has render targets of its own, so motion blur steps once a tick in each; what the game draws once
 (the shadow's picture, the screen copied as an item's box opens) is read from whichever picture drew it last.
-`NGB_NATIVE_LOG=1` logs the pairing and the times every 300 ticks, `NGB_NATIVE_T=<t>` fixes t at 120 FPS (a test),
+`NGB_NATIVE_LOG=1` logs the pairing and the times every 300 ticks, with how much of each walk of the scene the thread ran
+and how much it waited for the game's other threads ("own/extra walks", #369; the slow ones again on a line of their own, with where in the tick they were), `NGB_NATIVE_T=<t>` fixes t at 120 FPS (a test),
 `NGB_FRAME_RATE_REPLAY=1` makes the pictures as 1.2.0 did, by Frame Interpolation's replay (`NGB_INTERP=4` is its
 Variable); `tests/vfr_pace_test.cpp` runs the pacing alone.
 
@@ -693,8 +751,20 @@ Texture packs (#249): a PNG named by a texture's id in the `textures` folder bes
 aspect ratio, at most 8192 a side), with mipmaps made for it when it is opaque or the game's texture had its own. `NV2A_TEX_DUMP=dir` writes each texture the game uses, once,
 as `<id>.png`: the names to keep when editing or upscaling them. The id is a hash of the texture's
 bytes, palette, format and size, so a texture the game changes as it plays is a new one. Plain 2D
-textures only: not cube maps, the water's bump maps, nor linear (screen-sized) ones. The two
+textures only: not cube maps, the water's bump maps, nor linear (screen-sized) ones. A `<id>.dds` is taken the same
+way, over a PNG of the same id, with the mipmaps it has: DXT1/3/5, BC7 (a DX10 header's, format 98 or 99) or plain
+32-bit. The compressed ones stay so on the GPU; one without BC formats gets them decoded (`src/d3d/vk/pack_loader.cpp`,
+`src/bc7.c`). The two
 renderers name textures differently; xemu's has its own packs.
+
+Graphics > Menu Resolution (setting 67, `menu_resolution` in settings.ini: original or high; #356). The pause menu's
+Settings and Exit pages are drawn by `src/pause_tab.c` into 256x128 tiles in the game's memory, which has no room for
+larger ones. With High the pages are drawn at twice the size: the plates from the texture pack's pictures when it has
+them, else the game's enlarged. The letters
+are the game's font or the pack's in both. The tile keeps a smaller copy with a mark in its first texel, and
+`ngb_texture_hd` (`src/d3d/vk/backend_textures.cpp`) draws the large picture for as long as the mark is there. RECOMP
+SETTINGS' Controls panel and the "Settings" tab's own plate stay as they were. `NGB_PAGE_LOG=1` logs how long each drawing
+of a page took.
 
 ## Bring-up tools
 

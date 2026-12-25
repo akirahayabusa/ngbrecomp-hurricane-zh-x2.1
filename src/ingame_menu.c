@@ -9,6 +9,7 @@
  * filtering, shadow resolution) and saves the settings.
  */
 #include <SDL.h>
+#include "bindings.h"
 #include "port.h"
 #include <SDL_vulkan.h>
 #include <math.h>
@@ -167,6 +168,7 @@ static int setting_of(const NgbSettings *s, int which)
     case NGB_SET_INTERP:         return s->frame_interp;
     case NGB_SET_FRAMERATE:      return s->frame_rate;
     case NGB_SET_VFRLIMIT:       return s->vfr_fps_limit;
+    case NGB_SET_MENURES:        return s->menu_high;
     case NGB_SET_CHEATS_UNLOCKED: return s->cheats_unlocked;
     case NGB_SET_SHURIKEN:       return s->shuriken_icon;
     case NGB_SET_FOV:            return s->fov;
@@ -177,7 +179,6 @@ static int setting_of(const NgbSettings *s, int which)
     case NGB_SET_MOUSE_BOW_AIM:  return s->mouse_bow_aim;
     case NGB_SET_KEEP60:         return s->keep_60fps;
     case NGB_SET_RSTICK_BOW_AIM: return s->right_stick_bow_aim;
-    case NGB_SET_TOUCH_LAYOUT:   return s->touch_layout;
     case NGB_SET_TOUCH_OPACITY:  return ngb_touch_opacity_value(s->touch_opacity);
     case NGB_SET_TOUCH_AUTOHIDE: return s->touch_autohide;
     case NGB_SET_LOADDETAIL:     return s->detail_under_load;
@@ -205,6 +206,8 @@ int ngb_pc_setting(int which)
     if (which == NGB_SET_ALLWEAP || which == NGB_SET_ALLARM ||
         which == NGB_SET_ALLSCROLL || which == NGB_SET_ONEHIT)
         return ngb_cheat(which == NGB_SET_ALLWEAP ? 6 : which - NGB_SET_ALLARM + 7);
+    if (which == NGB_SET_BUTTONRES)        /* (the Controls page's own row, kept in controls.ini) */
+        return ngb_bind_prompt_high();
     if (which == NGB_SET_AUTOGUARD)
         return ngb_cheat(10);
     if (which == NGB_SET_INSTANT)
@@ -231,6 +234,8 @@ int ngb_pc_setting_default(int which)
 {
     if (which >= NGB_SET_MUSICVOL && which <= NGB_SET_VOICEVOL)
         return ngb_volume_default(which - NGB_SET_MUSICVOL);
+    if (which == NGB_SET_BUTTONRES)
+        return 0;
     if ((which >= NGB_SET_HEALTH && which <= NGB_SET_EXTRACOST) ||
         which == NGB_SET_INFITEMS || which == NGB_SET_INFAMMO ||
         (which >= NGB_SET_MISSIONS && which <= NGB_SET_MOVIES) ||
@@ -261,6 +266,11 @@ void ngb_pc_set_setting(int which, int value)
 {
     if (which >= NGB_SET_MUSICVOL && which <= NGB_SET_VOICEVOL) {
         ngb_volume_set(which - NGB_SET_MUSICVOL, value);
+        return;
+    }
+    if (which == NGB_SET_BUTTONRES) {
+        if (!value != !ngb_bind_prompt_high())
+            ngb_bind_step_prompt_high();
         return;
     }
     if ((which >= NGB_SET_HEALTH && which <= NGB_SET_ESSENCE) || which == NGB_SET_SCARABS ||
@@ -324,6 +334,7 @@ void ngb_pc_set_setting(int which, int value)
         if (s_running.frame_rate)
             s_running.frame_interp = 0;
         break;
+    case NGB_SET_MENURES: s_running.menu_high = !!value; break;
     case NGB_SET_VFRLIMIT: s_running.vfr_fps_limit = !!value; break;
     case NGB_SET_CHEATS_UNLOCKED: s_running.cheats_unlocked = !!value; break;
     case NGB_SET_SHURIKEN: s_running.shuriken_icon = !!value; break;
@@ -335,7 +346,6 @@ void ngb_pc_set_setting(int which, int value)
     case NGB_SET_MOUSE_BOW_AIM: s_running.mouse_bow_aim = !!value; break;
     case NGB_SET_KEEP60: s_running.keep_60fps = !!value; break;   /* at the next frame (src/keep_60fps.c) */
     case NGB_SET_RSTICK_BOW_AIM: s_running.right_stick_bow_aim = !!value; break;
-    case NGB_SET_TOUCH_LAYOUT: s_running.touch_layout = value == 1; break;   /* (src/touch_pad.c's switch) */
     case NGB_SET_TOUCH_OPACITY: s_running.touch_opacity = ngb_touch_opacity_value(value); break;   /* (src/touch_pad.c, at once) */
     case NGB_SET_TOUCH_AUTOHIDE: s_running.touch_autohide = value == 1; break;   /* (src/touch_pad.c's hide button) */
     case NGB_SET_LOADDETAIL: s_running.detail_under_load = !!value; break;
@@ -2067,8 +2077,7 @@ static void apply_and_close(void)
     if (n->scale != o->scale || n->anisotropy != o->anisotropy || n->msaa != o->msaa ||
         n->shadow_scale != o->shadow_scale)
         nv2a_set_quality(n->scale, n->anisotropy, n->shadow_scale, n->msaa);
-    s_cfg.touch_layout = o->touch_layout;   /* (the touch controls' own, set meanwhile by their buttons: src/touch_pad.c) */
-    s_cfg.touch_opacity = o->touch_opacity;
+    s_cfg.touch_opacity = o->touch_opacity;   /* (the touch controls' own, set meanwhile by their buttons: src/touch_pad.c) */
     s_cfg.touch_autohide = o->touch_autohide;
     if (memcmp(n, o, sizeof *n) && !getenv("NGB_NO_SETTINGS"))
         ngb_settings_save(n);
@@ -2096,8 +2105,7 @@ static void activate(int key)
         } else if (s_sel == ROW_RESUME) {
             apply_and_close();
         } else if (s_quit_armed) {
-            s_cfg.touch_layout = s_running.touch_layout;   /* (as apply_and_close: the touch controls' own) */
-            s_cfg.touch_opacity = s_running.touch_opacity;
+            s_cfg.touch_opacity = s_running.touch_opacity;   /* (as apply_and_close: the touch controls' own) */
             s_cfg.touch_autohide = s_running.touch_autohide;
             if (memcmp(&s_cfg, &s_running, sizeof s_cfg) && !getenv("NGB_NO_SETTINGS"))
                 ngb_settings_save(&s_cfg);

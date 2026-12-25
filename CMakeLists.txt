@@ -173,6 +173,7 @@ set(NGB_HAND_GEN_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/menu_mouse.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/menu_font.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/fps_text.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/bc7.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hud.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/auto_guard.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ut_charge.c
@@ -200,6 +201,7 @@ set(NGB_HAND_GEN_SOURCES
     # The Direct3D hooks (docs/renderer.md, tools/take_d3d.py).
     ${CMAKE_CURRENT_SOURCE_DIR}/src/d3d/d3d.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/cheats.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/sigma_air_bow.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/camera.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/d3d/d3d_hooks.c
     ${CMAKE_CURRENT_SOURCE_DIR}/src/d3d/d3d_orig.c
@@ -333,6 +335,8 @@ set(NGB_MAIN_SOURCES
     $<$<BOOL:${NGB_NV2A_VK}>:${CMAKE_CURRENT_SOURCE_DIR}/src/keyboard.c>
     $<$<BOOL:${NGB_NV2A_VK}>:${CMAKE_CURRENT_SOURCE_DIR}/src/bindings.c>
     src/install.c
+    src/prepare.c
+    src/launcher_data.c
     src/launch.c
     $<$<PLATFORM_ID:Android>:${CMAKE_CURRENT_SOURCE_DIR}/src/android_main.c>
     $<$<PLATFORM_ID:Android>:${CMAKE_CURRENT_SOURCE_DIR}/src/touch_pad.c>
@@ -356,6 +360,8 @@ if(NGB_COMPILE_CHECK)
         $<$<BOOL:${NGB_NV2A_VK}>:${CMAKE_CURRENT_SOURCE_DIR}/src/keyboard.c>
         $<$<BOOL:${NGB_NV2A_VK}>:${CMAKE_CURRENT_SOURCE_DIR}/src/bindings.c>
         src/install.c
+        src/prepare.c
+        src/launcher_data.c
         src/launch.c
     )
     add_library(ngb_main OBJECT ${NGB_MAIN_ONLY_SOURCES})
